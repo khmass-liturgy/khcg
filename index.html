@@ -925,7 +925,7 @@
 </div>
 
 <footer class="app-footer">
-  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.19-2</span>
+  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.19-3</span>
 </footer>
 
 <!-- ===================== 악보 모달 ===================== -->
@@ -1250,6 +1250,7 @@
   var auth = null;
   var googleUser = null;
   var ACCESS_PATH = "gyoha-guitar-access";
+  var SMS_PATH = "gyoha-guitar-sms";
   var accessRef = null;
   var mainRef = null;
   var phonesRef = null;
@@ -1696,6 +1697,10 @@
         clearTimeout(loginTimer);
         privateApp.hidden = false;
         loginScreen.hidden = true;
+        if(admin && location.hash === "#approve"){
+          openModal("accessModal");
+          history.replaceState(null, "", location.pathname + location.search);
+        }
       }catch(err){
         dataLoaded = false;
         console.error("데이터 처리 오류:", err);
@@ -3802,8 +3807,13 @@
     var submit = accessForm.querySelector("button");
     submit.disabled = true;
     try{
-      await accessRef.set({ name:name, email:googleUser.email, status:"pending",
-        requestedAt:firebase.database.ServerValue.TIMESTAMP });
+      var updates = {};
+      var stamp = firebase.database.ServerValue.TIMESTAMP;
+      updates[ACCESS_PATH + "/" + googleUser.uid] = {
+        name:name, email:googleUser.email, status:"pending", requestedAt:stamp
+      };
+      updates[SMS_PATH + "/" + googleUser.uid] = stamp;
+      await db.ref().update(updates);
     }catch(err){
       if(!accessForm.hidden) loginStatus.textContent = "신청을 저장하지 못했습니다. 다시 시도해 주세요.";
     }finally{ submit.disabled = false; }
@@ -3846,6 +3856,14 @@
               return grant ? Object.assign({}, current, {status:"approved"}) : null;
             }, undefined, false);
             if(!result.committed) accessError.textContent = "이미 변경된 신청입니다. 목록을 다시 확인해 주세요.";
+            else {
+              // 이전 신청을 처리하는 동안 새 신청이 들어온 경우 새 알림을 지우지 않는다.
+              db.ref(SMS_PATH).child(child.key).transaction(function(stamp){
+                if(stamp === null || Math.abs(stamp) === record.requestedAt) return null;
+              }, undefined, false).catch(function(){
+                accessError.textContent = "신청은 처리했지만 대기 중인 알림이 발송될 수 있습니다.";
+              });
+            }
           }catch(err){
             accessError.textContent = "처리하지 못했습니다. 다시 시도해 주세요.";
           }finally{ button.disabled = false; }

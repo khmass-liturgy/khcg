@@ -8,6 +8,14 @@
       ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && (auth.token.email === 'trsumun@gmail.com' || (root.child('gyoha-guitar-access').child(auth.uid).child('status').val() === 'approved' && root.child('gyoha-guitar-access').child(auth.uid).child('email').val() === auth.token.email))",
       ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'trsumun@gmail.com'"
     },
+    "gyoha-guitar-sms": {
+      ".read": "auth != null && auth.token.khcg_sms === true",
+      "$uid": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'trsumun@gmail.com'",
+        ".write": "auth != null && ((auth.token.khcg_sms === true && data.isNumber() && newData.val() === 0 - data.val()) || (!newData.exists() && (auth.token.khcg_sms === true || (auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'trsumun@gmail.com'))) || (auth.uid === $uid && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && !root.child('gyoha-guitar-access').child($uid).exists() && newData.val() === now && newData.parent().parent().child('gyoha-guitar-access').child($uid).child('status').val() === 'pending' && newData.parent().parent().child('gyoha-guitar-access').child($uid).child('requestedAt').val() === now))",
+        ".validate": "newData.isNumber() && newData.getPriority() === null"
+      }
+    },
     "gyoha-guitar-access": {
       ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'trsumun@gmail.com'",
       "$uid": {
