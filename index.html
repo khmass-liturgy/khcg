@@ -176,6 +176,17 @@
   #googleLoginBtn:disabled{ cursor:wait; opacity:.6; }
   #loginStatus{ margin:14px 0 0; color:var(--ink-soft); font-size:13px; }
   #loginStatus:empty{ display:none; }
+  #accessForm{ margin:18px 0 8px; text-align:left; }
+  #accessForm button{ width:100%; margin-top:14px; }
+  #accessEmail,.access-item{ overflow-wrap:anywhere; font-size:14px; }
+  #accessEmail{ font-weight:600; }
+  .access-item{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:12px 0; border-bottom:1px solid var(--paper-line); }
+  .access-item > div{ flex:1 1 190px; min-width:0; }
+  .access-item small{ display:block; font-size:13px; color:var(--ink-soft); }
+  #accessModal h3{ font-size:16px; }
+  #accessModal p{ font-size:13px; margin:0; color:var(--ink-soft); }
+  #accessModal #accessError{ color:var(--danger); }
+  #accessError:empty{ display:none; }
   .account-bar{ display:flex; align-items:center; justify-content:center; flex-wrap:wrap;
     gap:4px 12px; padding:12px 16px 0; font-size:13px; color:var(--ink-soft); overflow-wrap:anywhere; }
   @media print{ .account-bar{ display:none; } }
@@ -598,12 +609,20 @@
   <div class="login-card">
     <div id="loginLogo" aria-hidden="true"></div>
     <h1>교하성당 클래식기타반</h1>
-    <p>악보와 연습 일정을 보려면<br>Google 계정으로 로그인해 주세요.</p>
+    <p id="loginIntro">Google 계정으로 로그인해 주세요.<br>운영자가 승인한 단원만 자료를 볼 수 있습니다.</p>
     <button type="button" id="googleLoginBtn" disabled>
       <svg width="20" height="20" viewBox="0 0 48 48" style="flex:0 0 auto;"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3c-1.6 4.7-6.1 8-11.3 8-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.1 8 3l6-6C34.6 5.1 29.6 3 24 3 12.4 3 3 12.4 3 24s9.4 21 21 21 21-9.4 21-21c0-1.2-.1-2.3-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.6 15.9 18.9 13 24 13c3.1 0 5.8 1.1 8 3l6-6C34.6 6.1 29.6 4 24 4 15.9 4 8.9 8.5 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.5 0 10.4-2 14-5.4l-6.5-5.5c-2 1.5-4.6 2.5-7.5 2.5-5.2 0-9.6-3.3-11.3-8l-6.6 5.1C8.9 39.5 15.9 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.3-2.2 4.3-4.1 5.7l6.5 5.5C41.4 36 44 30.5 44 24c0-1.2-.1-2.3-.4-3.5z"/></svg>
       Google로 로그인
     </button>
+    <div id="accessEmail" hidden></div>
     <div id="loginStatus" role="status">로그인 상태를 확인하고 있습니다…</div>
+    <form id="accessForm" hidden>
+      <div class="field">
+        <label for="accessName">단원 이름</label>
+        <input type="text" id="accessName" required maxlength="40" autocomplete="name" placeholder="단원 명부에 등록된 이름">
+      </div>
+      <button class="btn-primary" type="submit">단원 승인 신청</button>
+    </form>
     <button type="button" id="retryLoginBtn" class="btn-text" hidden>다시 시도</button>
     <button type="button" id="switchAccountBtn" class="btn-text" hidden>로그아웃</button>
     <noscript>로그인하려면 브라우저에서 자바스크립트를 허용해 주세요.</noscript>
@@ -651,6 +670,7 @@
 <div class="account-bar">
   <span id="accountLabel"></span>
   <span id="memberPhoneStatus"></span>
+  <button type="button" id="accessManageBtn" class="btn-secondary" hidden>단원 승인</button>
   <button type="button" id="memberLogoutBtn" class="btn-text" style="text-decoration:underline;">로그아웃</button>
 </div>
 
@@ -905,7 +925,7 @@
 </div>
 
 <footer class="app-footer">
-  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.19-1</span>
+  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.19-2</span>
 </footer>
 
 <!-- ===================== 악보 모달 ===================== -->
@@ -989,6 +1009,23 @@
 </div>
 
 <!-- ===================== 단원 모달 ===================== -->
+<div class="modal-overlay" id="accessModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="accessTitle">
+    <div class="modal-head">
+      <h2 id="accessTitle">단원 승인</h2>
+      <button type="button" class="modal-close" data-close aria-label="닫기">✕</button>
+    </div>
+    <div class="modal-body">
+      <p>신청한 이름과 Google 이메일을 확인해 주세요. 승인하면 단원 연락처를 포함한 자료를 볼 수 있습니다.</p>
+      <p id="accessError" role="alert"></p>
+      <h3>승인 대기</h3>
+      <div id="pendingAccess">불러오는 중…</div>
+      <h3>승인된 단원</h3>
+      <div id="approvedAccess">불러오는 중…</div>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="memberModalOverlay">
   <div class="modal">
     <form id="memberForm">
@@ -1212,6 +1249,8 @@
   var db = null;
   var auth = null;
   var googleUser = null;
+  var ACCESS_PATH = "gyoha-guitar-access";
+  var accessRef = null;
   var mainRef = null;
   var phonesRef = null;
   var memberPhonesMap = {};
@@ -1642,12 +1681,10 @@
   }
 
   function startReading(user){
-    googleUser = user;
     var admin = isAdminUser();
     document.body.classList.toggle("is-admin", admin);
     document.getElementById("accountLabel").textContent = user.email + (admin ? " · 운영자" : " · 조회 전용");
     showLogin("자료를 불러오고 있습니다…", false);
-    db = firebase.database();
     attachPhonesListener();
     var ref = mainRef = db.ref(DB_PATH);
     ref.on("value", function(snapshot){
@@ -2337,7 +2374,7 @@
       .then(function(res){ return res.json(); })
       .then(function(data){
         feastMap = buildFeastMap(data && data.saints);
-        renderMembers();
+        if(dataLoaded && googleUser) renderMembers();
       })
       .catch(function(err){ console.warn("축일 데이터 로드 실패:", err); });
   }
@@ -3688,6 +3725,10 @@
   var retryBtn = document.getElementById("retryLoginBtn");
   var switchBtn = document.getElementById("switchAccountBtn");
   var loginStatus = document.getElementById("loginStatus");
+  var accessForm = document.getElementById("accessForm");
+  var accessName = document.getElementById("accessName");
+  var accessManage = document.getElementById("accessManageBtn");
+  var accessError = document.getElementById("accessError");
   var loginTimer, sessionVersion = 0;
   document.getElementById("loginLogo").appendChild(document.querySelector(".logo-badge img").cloneNode());
   retryBtn.addEventListener("click", function(){ location.reload(); });
@@ -3697,6 +3738,9 @@
     clearTimeout(loginTimer);
     privateApp.hidden = true;
     loginScreen.hidden = false;
+    accessForm.hidden = true;
+    document.getElementById("loginIntro").hidden = !!googleUser;
+    document.getElementById("accessEmail").hidden = !googleUser;
     loginStatus.textContent = message;
     loginBtn.disabled = !canLogin;
     loginBtn.hidden = !!googleUser;
@@ -3712,12 +3756,118 @@
   function loginUnavailable(){
     showLogin("로그인 상태를 확인하지 못했습니다. 다시 시도해 주세요.", false, true);
   }
+  function watchAccess(user){
+    googleUser = user;
+    db = firebase.database();
+    document.getElementById("accessEmail").textContent = user.email;
+    if(isAdminUser()){
+      accessManage.hidden = false;
+      accessRef = db.ref(ACCESS_PATH);
+      accessRef.on("value", renderAccessList, function(){
+        accessError.textContent = "승인 목록을 읽지 못했습니다. 새로고침해 주세요.";
+      });
+      startReading(user);
+      return;
+    }
+    showLogin("단원 승인 상태를 확인하고 있습니다…", false);
+    var ref = accessRef = db.ref(ACCESS_PATH).child(user.uid);
+    ref.on("value", function(snapshot){
+      if(accessRef !== ref) return;
+      var record = snapshot.val();
+      if(record && record.status === "approved" && record.email === user.email){
+        if(!mainRef) startReading(user);
+        return;
+      }
+      if(mainRef) return endSession();
+      if(record && record.email !== user.email){
+        showLogin("이메일이 변경되었습니다. 운영자에게 기존 승인을 취소해 달라고 요청해 주세요.", false, true);
+        return;
+      }
+      showLogin(record ? "승인 대기 중입니다. 운영자가 승인하면 자동으로 열립니다." :
+        "이름과 Google 이메일을 운영자에게 보내 단원 승인을 신청해 주세요.", false);
+      clearTimeout(loginTimer);
+      accessForm.hidden = !!record;
+    }, function(){
+      if(accessRef !== ref) return;
+      if(mainRef) return endSession();
+      showLogin("단원 승인 상태를 확인하지 못했습니다. 다시 시도해 주세요.", false, true);
+    });
+  }
+
+  accessForm.addEventListener("submit", async function(event){
+    event.preventDefault();
+    if(!accessRef || !googleUser || isAdminUser() || accessForm.hidden) return;
+    var name = accessName.value.trim();
+    if(!name){ accessName.focus(); return; }
+    var submit = accessForm.querySelector("button");
+    submit.disabled = true;
+    try{
+      await accessRef.set({ name:name, email:googleUser.email, status:"pending",
+        requestedAt:firebase.database.ServerValue.TIMESTAMP });
+    }catch(err){
+      if(!accessForm.hidden) loginStatus.textContent = "신청을 저장하지 못했습니다. 다시 시도해 주세요.";
+    }finally{ submit.disabled = false; }
+  });
+
+  accessManage.addEventListener("click", function(){
+    if(isAdminUser()) openModal("accessModal");
+  });
+  function renderAccessList(snapshot){
+    if(!isAdminUser()) return;
+    var waiting = document.getElementById("pendingAccess");
+    var approved = document.getElementById("approvedAccess");
+    waiting.replaceChildren();
+    approved.replaceChildren();
+    snapshot.forEach(function(child){
+      var record = child.val();
+      var pending = record.status === "pending";
+      var row = document.createElement("div");
+      row.className = "access-item";
+      var who = document.createElement("div");
+      who.textContent = record.name;
+      var email = document.createElement("small");
+      email.textContent = record.email;
+      who.appendChild(email);
+      row.appendChild(who);
+      function action(label, grant){
+        var button = document.createElement("button");
+        button.type = "button";
+        button.className = grant ? "btn-primary" : "btn-danger-text";
+        button.textContent = label;
+        button.addEventListener("click", async function(){
+          if(!isAdminUser() || !confirm(record.name + " (" + record.email + ")\n" + label + "하시겠습니까?")) return;
+          accessError.textContent = "";
+          button.disabled = true;
+          try{
+            // 다른 운영 창에서 이미 처리했거나 새로 접수된 신청은 덮어쓰지 않는다.
+            var result = await child.ref.transaction(function(current){
+              if(!current || current.status !== record.status || current.email !== record.email ||
+                 current.requestedAt !== record.requestedAt || current.name !== record.name) return;
+              return grant ? Object.assign({}, current, {status:"approved"}) : null;
+            }, undefined, false);
+            if(!result.committed) accessError.textContent = "이미 변경된 신청입니다. 목록을 다시 확인해 주세요.";
+          }catch(err){
+            accessError.textContent = "처리하지 못했습니다. 다시 시도해 주세요.";
+          }finally{ button.disabled = false; }
+        });
+        row.appendChild(button);
+      }
+      if(pending) action("승인", true);
+      action(pending ? "거절" : "승인 취소", false);
+      (pending ? waiting : approved).appendChild(row);
+    });
+    accessManage.textContent = "단원 승인 · 대기 " + waiting.childElementCount + "명";
+    if(!waiting.childElementCount) waiting.textContent = "대기 중인 신청이 없습니다.";
+    if(!approved.childElementCount) approved.textContent = "승인된 단원이 없습니다.";
+  }
+
   function endSession(){
     // 다른 탭의 로그아웃이나 계정 변경 시에도 이전 계정의 자료와 편집 창을 폐기한다.
     googleUser = null;
     dataLoaded = false;
     document.body.classList.remove("is-admin");
     showLogin("로그인 상태를 확인하고 있습니다…", false);
+    if(accessRef){ accessRef.off(); accessRef = null; }
     if(mainRef){ mainRef.off(); mainRef = null; }
     if(phonesRef){ phonesRef.off(); phonesRef = null; }
     privateApp.replaceChildren();
@@ -3732,11 +3882,11 @@
       // 연결된 계정 목록 대신 이번 로그인에 실제로 사용한 인증 수단을 확인한다.
       var token = await user.getIdTokenResult();
       if(version !== sessionVersion || !auth.currentUser || auth.currentUser.uid !== user.uid) return;
-      if(token.signInProvider !== "google.com"){
+      if(token.signInProvider !== "google.com" || !user.emailVerified || !user.email){
         if(googleUser) return endSession();
         return showLogin("Google 계정으로 다시 로그인해 주세요.", true);
       }
-      if(!googleUser) startReading(user);
+      if(!googleUser) watchAccess(user);
     }catch(err){
       if(version === sessionVersion) loginUnavailable();
     }

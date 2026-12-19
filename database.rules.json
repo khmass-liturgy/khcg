@@ -1,0 +1,35 @@
+{
+  "rules": {
+    "gyoha-guitar": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && (auth.token.email === 'trsumun@gmail.com' || (root.child('gyoha-guitar-access').child(auth.uid).child('status').val() === 'approved' && root.child('gyoha-guitar-access').child(auth.uid).child('email').val() === auth.token.email))",
+      ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'trsumun@gmail.com'"
+    },
+    "gyoha-guitar-phones": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && (auth.token.email === 'trsumun@gmail.com' || (root.child('gyoha-guitar-access').child(auth.uid).child('status').val() === 'approved' && root.child('gyoha-guitar-access').child(auth.uid).child('email').val() === auth.token.email))",
+      ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'trsumun@gmail.com'"
+    },
+    "gyoha-guitar-access": {
+      ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'trsumun@gmail.com'",
+      "$uid": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.uid === $uid",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && (auth.token.email === 'trsumun@gmail.com' || (auth.uid === $uid && !data.exists() && newData.child('status').val() === 'pending' && newData.child('email').val() === auth.token.email && newData.child('requestedAt').val() === now))",
+        ".validate": "newData.hasChildren(['name', 'email', 'status', 'requestedAt']) && newData.getPriority() === null",
+        "name": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40"
+        },
+        "email": {
+          ".validate": "newData.isString()"
+        },
+        "status": {
+          ".validate": "newData.val() === 'pending' || newData.val() === 'approved'"
+        },
+        "requestedAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}
