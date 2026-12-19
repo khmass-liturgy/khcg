@@ -56,11 +56,15 @@ const runtime = {
   memberPhonesMap: {}, pendingWrites: {}, activeWrites: null,
   state: { scores: [], members: [], rehearsals: [], monthlyRecitals: [], sample: false },
   objToArray: obj => Object.values(obj || {}),
-  migrateData: () => false, renderAll: () => {},
+  ensureMonthlyRecitalSlots: () => false, renderAll: () => {},
   seedSampleData: () => { throw new Error('예시 데이터가 생성되면 안 됩니다.'); },
   saveState: () => {}, scheduleSaveState: () => {}
 };
 assert(runtimeStart !== -1 && runtimeEnd > runtimeStart);
+const migrationStart = html.indexOf('  var DEFAULT_REHEARSAL_TIME');
+const migrationEnd = html.indexOf('  function arrayToObj(');
+assert(migrationStart !== -1 && migrationEnd > migrationStart);
+vm.runInNewContext(html.slice(migrationStart, migrationEnd), runtime);
 vm.runInNewContext(html.slice(runtimeStart, runtimeEnd), runtime);
 runtime.renderStateFromRemote();
 assert.deepStrictEqual(runtime.state.members.map(m => m.phone), ['', '']);
@@ -84,5 +88,17 @@ runtime.remotePhonesData = {};
 runtime.renderStateFromRemote();
 assert.strictEqual(runtime.pendingWrites['gyoha-guitar-phones/c'], '333');
 assert.strictEqual(runtime.pendingWrites['gyoha-guitar/members/c/phone'], null);
+
+// 원격 자료를 다시 읽어도 저장된 시각과 아직 저장 중인 시각을 유지한다.
+runtime.remoteMainData = { rehearsals: {
+  a: { id: 'a', time: '19:35' }, b: { id: 'b' }, c: { id: 'c', time: '24:00' }
+} };
+runtime.pendingWrites = {};
+runtime.renderStateFromRemote();
+assert.deepStrictEqual(runtime.state.rehearsals.map(r => r.time), ['19:35', '20:10', '20:10']);
+assert.strictEqual(runtime.migrateData(), false);
+runtime.pendingWrites['gyoha-guitar/rehearsals/a/time'] = '00:00';
+runtime.renderStateFromRemote();
+assert.strictEqual(runtime.state.rehearsals[0].time, '00:00');
 
 console.log('KHCG_STABILITY_TEST_OK');

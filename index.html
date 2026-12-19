@@ -930,7 +930,7 @@
 </div>
 
 <footer class="app-footer">
-  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.19-4</span>
+  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.20-1</span>
 </footer>
 
 <!-- ===================== 악보 모달 ===================== -->
@@ -1082,10 +1082,16 @@
       </div>
       <div class="modal-body">
         <input type="hidden" id="rehearsalId">
-        <div class="field">
-          <label for="rehearsalDate">날짜 *</label>
-          <input type="date" id="rehearsalDate" required>
-          <span class="hint" id="dateHint">연습 시간은 매주 목요일 저녁 8:10으로 고정되어 있습니다.</span>
+        <div class="field-row">
+          <div class="field">
+            <label for="rehearsalDate">날짜 *</label>
+            <input type="date" id="rehearsalDate" required>
+            <span class="hint" id="dateHint"></span>
+          </div>
+          <div class="field">
+            <label for="rehearsalTime">시작 시간 *</label>
+            <input type="time" id="rehearsalTime" required>
+          </div>
         </div>
         <div class="field" style="background:#F4E9DA;border:1px solid var(--gold-soft);border-radius:10px;padding:12px 14px;">
           <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-bottom:0;">
@@ -1178,8 +1184,10 @@
           <button type="button" class="chip" data-weeks="12">12주</button>
         </div>
       </div>
-      <div style="font-size:12.5px; color:var(--ink-faint); margin-bottom:12px;">
-        새로 만드는 일정은 모두 <b>목요일 저녁 8:10 · 교하성당 마테오방</b>으로 등록됩니다.
+      <div class="field">
+        <label for="bulkTime">시작 시간 *</label>
+        <input type="time" id="bulkTime" required>
+        <span class="hint">새 일정에만 적용됩니다. 장소는 교하성당 마테오방입니다.</span>
       </div>
       <div id="bulkPreview" style="max-height:260px; overflow-y:auto; border:1px solid var(--paper-line); border-radius:10px; padding:12px 14px; background:var(--paper);"></div>
     </div>
@@ -1432,7 +1440,7 @@
       { id:mBass, name:"최OO", part:"Bass", phone:"", joinDate:"", memo:"", sample:true }
     ];
     state.rehearsals = [
-      { id:uid(), date:nextRehearsalDate, time:FIXED_REHEARSAL_TIME, location:"교하성당 마테오방",
+      { id:uid(), date:nextRehearsalDate, time:DEFAULT_REHEARSAL_TIME, location:"교하성당 마테오방",
         pieceIds:[s1,s2], memo:"전체 합주 위주로 연습합니다.", sample:true }
     ];
     state.monthlyRecitals = [];
@@ -1440,7 +1448,7 @@
     state.sample = true;
   }
 
-  var FIXED_REHEARSAL_TIME = "20:10";
+  var DEFAULT_REHEARSAL_TIME = "20:10";
 
   function migrateData(){
     var changed = false;
@@ -1460,9 +1468,12 @@
         }
       });
     });
-    // rehearsal time is now fixed every week
+    // 시간이 없거나 형식이 잘못된 예전 일정에만 기본값을 적용합니다.
     state.rehearsals.forEach(function(r){
-      if(r.time !== FIXED_REHEARSAL_TIME){ r.time = FIXED_REHEARSAL_TIME; changed = true; }
+      if(typeof r.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time)){
+        r.time = DEFAULT_REHEARSAL_TIME;
+        changed = true;
+      }
     });
 
     // 파트명 표준화: "1st G" / "1st Guitar" 등 기존에 제각각 저장된 값을 "1st"로 통일
@@ -3428,6 +3439,7 @@
     document.getElementById("rehearsalModalTitle").textContent = r ? "연습(수업) 일정 수정" : "연습(수업) 일정 추가";
     document.getElementById("rehearsalId").value = r ? r.id : "";
     document.getElementById("rehearsalDate").value = r ? r.date : nextThursday(todayISO());
+    document.getElementById("rehearsalTime").value = r ? r.time : DEFAULT_REHEARSAL_TIME;
     document.getElementById("rehearsalLocation").value = r ? r.location||"" : "교하성당 마테오방";
     document.getElementById("rehearsalMemo").value = r ? r.memo||"" : "";
     document.getElementById("rehearsalCustomNotices").value = customNoticeItems(r).join("\n");
@@ -3443,13 +3455,13 @@
   function updateDateHint(){
     var val = document.getElementById("rehearsalDate").value;
     var hintEl = document.getElementById("dateHint");
-    if(!val){ hintEl.textContent = "연습 시간은 매주 목요일 저녁 8:10으로 고정되어 있습니다."; hintEl.classList.remove("warn"); return; }
+    if(!val){ hintEl.textContent = "정기 연습일은 목요일입니다."; hintEl.classList.remove("warn"); return; }
     var d = new Date(val + "T00:00:00");
     if(d.getDay() === 4){
-      hintEl.textContent = "목요일 저녁 8:10 — 정기 연습일입니다.";
+      hintEl.textContent = "목요일은 정기 연습일입니다.";
       hintEl.classList.remove("warn");
     } else {
-      hintEl.textContent = "목요일이 아닙니다. 보강·특별 연습이라면 그대로 진행해도 괜찮아요. (시간은 저녁 8:10으로 고정)";
+      hintEl.textContent = "목요일이 아닙니다. 보강·특별 연습이라면 그대로 진행해도 괜찮아요.";
       hintEl.classList.add("warn");
     }
   }
@@ -3487,6 +3499,7 @@
   }
 
   function renderBulkPreview(){
+    var time = document.getElementById("bulkTime").value;
     var plan = bulkThursdayPlan(bulkWeeks);
     var toAdd = plan.filter(function(p){ return !p.existing; });
     var toSkip = plan.filter(function(p){ return p.existing; });
@@ -3495,7 +3508,7 @@
     if(toAdd.length){
       html += '<div style="font-size:12px;font-weight:700;color:var(--wood);margin-bottom:6px;">새로 만들 날짜 ('+toAdd.length+'개)</div>';
       html += toAdd.map(function(p){
-        return '<div style="font-size:13.5px;padding:3px 0;">🟢 '+escapeHtml(formatDateFull(p.date))+'</div>';
+        return '<div style="font-size:13.5px;padding:3px 0;">🟢 '+escapeHtml(formatDateFull(p.date) + " " + time)+'</div>';
       }).join("");
     } else {
       html += '<div style="font-size:13.5px;color:var(--ink-soft);">추가할 새 날짜가 없습니다. 이미 모두 등록되어 있어요.</div>';
@@ -3516,6 +3529,7 @@
     btn.style.opacity = toAdd.length ? "" : ".5";
   }
 
+  document.getElementById("bulkTime").addEventListener("input", renderBulkPreview);
   document.getElementById("bulkWeekChips").addEventListener("click", function(e){
     var chip = e.target.closest(".chip");
     if(!chip) return;
@@ -3531,6 +3545,7 @@
       return;
     }
     bulkWeeks = BULK_DEFAULT_WEEKS;
+    document.getElementById("bulkTime").value = DEFAULT_REHEARSAL_TIME;
     document.querySelectorAll("#bulkWeekChips .chip").forEach(function(c){
       c.classList.toggle("active", parseInt(c.dataset.weeks, 10) === BULK_DEFAULT_WEEKS);
     });
@@ -3539,6 +3554,8 @@
   });
 
   document.getElementById("bulkConfirmBtn").addEventListener("click", function(){
+    var timeInput = document.getElementById("bulkTime");
+    if(!timeInput.reportValidity()) return;
     if(!db || !dataLoaded){
       alert("자료를 아직 불러오지 못했습니다. 새로고침 후 다시 시도해주세요.");
       return;
@@ -3564,7 +3581,7 @@
       state.rehearsals.push({
         id: id,
         date: p.date,
-        time: FIXED_REHEARSAL_TIME,
+        time: timeInput.value,
         location: "교하성당 마테오방",
         pieceIds: [],
         memo: "",
@@ -3594,7 +3611,7 @@
     var isCancelled = document.getElementById("rehearsalCancelled").checked;
     var data = {
       date: document.getElementById("rehearsalDate").value,
-      time: FIXED_REHEARSAL_TIME,
+      time: document.getElementById("rehearsalTime").value,
       location: document.getElementById("rehearsalLocation").value.trim(),
       pieceIds: isCancelled ? [] : pieceIds,
       memo: document.getElementById("rehearsalMemo").value.trim(),
