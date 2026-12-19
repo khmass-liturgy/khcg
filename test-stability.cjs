@@ -50,7 +50,7 @@ const runtimeStart = html.indexOf('  function mergeMemberPhones(');
 const runtimeEnd = html.indexOf('  function attachPhonesListener(');
 const runtime = {
   DB_PATH: 'gyoha-guitar', PHONES_PATH: 'gyoha-guitar-phones',
-  ADMIN_EMAILS: ['trsumun@gmail.com'], auth: { currentUser: null },
+  ADMIN_EMAILS: ['trsumun@gmail.com'], auth: { currentUser: null }, googleUser: null,
   dataLoaded: true, phonesLoaded: false, remotePhonesData: {},
   remoteMainData: { members: { a: { id: 'a', name: 'A' }, b: { id: 'b', name: 'B' } } },
   memberPhonesMap: {}, pendingWrites: {}, activeWrites: null,
@@ -74,7 +74,10 @@ runtime.renderStateFromRemote();
 assert.deepStrictEqual(runtime.state.members.map(m => [m.name, m.phone]),
   [['A', '999'], ['다른 탭에서 수정', '222']]);
 
-runtime.auth.currentUser = { email: 'trsumun@gmail.com' };
+runtime.auth.currentUser = { uid: 'admin', email: 'trsumun@gmail.com', emailVerified: true };
+assert.strictEqual(runtime.isAdminUser(), false);
+runtime.googleUser = runtime.auth.currentUser;
+assert.strictEqual(runtime.isAdminUser(), true);
 runtime.pendingWrites = {};
 runtime.remoteMainData = { members: { c: { id: 'c', name: 'C', phone: '333' } } };
 runtime.remotePhonesData = {};
