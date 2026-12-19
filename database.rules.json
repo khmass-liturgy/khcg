@@ -16,11 +16,29 @@
         ".validate": "newData.isNumber() && newData.getPriority() === null"
       }
     },
+    "gyoha-guitar-approved-sms": {
+      ".read": "auth != null && auth.token.khcg_sms === true",
+      "$uid": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'trsumun@gmail.com'",
+        ".write": "((auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'trsumun@gmail.com') && (!newData.exists() || (root.child('gyoha-guitar-access').child($uid).child('status').val() === 'pending' && newData.parent().parent().child('gyoha-guitar-access').child($uid).child('status').val() === 'approved' && newData.child('requestedAt').val() === root.child('gyoha-guitar-access').child($uid).child('requestedAt').val() && (!root.child('gyoha-guitar-access').child($uid).child('phone').exists() || newData.child('phone').val() === root.child('gyoha-guitar-access').child($uid).child('phone').val())))) || (auth != null && auth.token.khcg_sms === true && data.exists() && (!newData.exists() || (newData.child('requestedAt').val() === 0 - data.child('requestedAt').val() && newData.child('phone').val() === data.child('phone').val() && root.child('gyoha-guitar-access').child($uid).child('status').val() === 'approved' && root.child('gyoha-guitar-access').child($uid).child('requestedAt').val() === (data.child('requestedAt').val() > 0 ? data.child('requestedAt').val() : 0 - data.child('requestedAt').val()))))",
+        ".validate": "newData.hasChildren(['phone', 'requestedAt']) && newData.getPriority() === null",
+        "phone": {
+          ".validate": "newData.isString() && newData.val().matches(/^01(0[0-9]{8}|[16789][0-9]{7,8})$/)"
+        },
+        "requestedAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
     "gyoha-guitar-access": {
       ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.token.email === 'trsumun@gmail.com'",
       "$uid": {
         ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && auth.uid === $uid",
-        ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && (auth.token.email === 'trsumun@gmail.com' || (auth.uid === $uid && !data.exists() && newData.child('status').val() === 'pending' && newData.child('email').val() === auth.token.email && newData.child('requestedAt').val() === now))",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.token.email_verified === true && ((auth.token.email === 'trsumun@gmail.com' && (!newData.exists() || (data.child('status').val() === 'pending' && newData.child('status').val() === 'approved' && newData.child('requestedAt').val() === data.child('requestedAt').val() && data.child('email').val() === newData.child('email').val() && data.child('name').val() === newData.child('name').val() && !newData.child('phone').exists() && (!data.child('phone').exists() || (newData.parent().parent().child('gyoha-guitar-approved-sms').child($uid).child('phone').val() === data.child('phone').val() && newData.parent().parent().child('gyoha-guitar-approved-sms').child($uid).child('requestedAt').val() === data.child('requestedAt').val()))))) || (auth.uid === $uid && !data.exists() && newData.child('status').val() === 'pending' && newData.child('email').val() === auth.token.email && newData.child('requestedAt').val() === now))",
+        "phone": {".validate":"newData.isString() && newData.val().matches(/^01(0[0-9]{8}|[16789][0-9]{7,8})$/)"},
         ".validate": "newData.hasChildren(['name', 'email', 'status', 'requestedAt']) && newData.getPriority() === null",
         "name": {
           ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40"

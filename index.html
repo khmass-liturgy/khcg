@@ -621,6 +621,11 @@
         <label for="accessName">단원 이름</label>
         <input type="text" id="accessName" required maxlength="40" autocomplete="name" placeholder="단원 명부에 등록된 이름">
       </div>
+      <div class="field" style="margin-top:14px">
+        <label for="accessPhone">승인 완료 문자를 받을 휴대폰 번호</label>
+        <input type="tel" id="accessPhone" required maxlength="16" autocomplete="tel-national" inputmode="tel" placeholder="010-1234-5678" aria-describedby="accessPhoneHint">
+        <span class="hint" id="accessPhoneHint">본인 번호를 입력해 주세요. 승인 안내에만 사용하며 단원 명부에는 자동 등록되지 않습니다.</span>
+      </div>
       <button class="btn-primary" type="submit">단원 승인 신청</button>
     </form>
     <button type="button" id="retryLoginBtn" class="btn-text" hidden>다시 시도</button>
@@ -925,7 +930,7 @@
 </div>
 
 <footer class="app-footer">
-  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.19-3</span>
+  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.19-4</span>
 </footer>
 
 <!-- ===================== 악보 모달 ===================== -->
@@ -1016,7 +1021,7 @@
       <button type="button" class="modal-close" data-close aria-label="닫기">✕</button>
     </div>
     <div class="modal-body">
-      <p>신청한 이름과 Google 이메일을 확인해 주세요. 승인하면 단원 연락처를 포함한 자료를 볼 수 있습니다.</p>
+      <p>이름과 이메일, 휴대폰 번호를 확인해 주세요. 승인하면 신청자에게 완료 문자가 발송되고 단원 연락처를 포함한 자료를 볼 수 있습니다.</p>
       <p id="accessError" role="alert"></p>
       <h3>승인 대기</h3>
       <div id="pendingAccess">불러오는 중…</div>
@@ -1251,6 +1256,7 @@
   var googleUser = null;
   var ACCESS_PATH = "gyoha-guitar-access";
   var SMS_PATH = "gyoha-guitar-sms";
+  var APPROVAL_SMS_PATH = "gyoha-guitar-approved-sms";
   var accessRef = null;
   var mainRef = null;
   var phonesRef = null;
@@ -3732,6 +3738,8 @@
   var loginStatus = document.getElementById("loginStatus");
   var accessForm = document.getElementById("accessForm");
   var accessName = document.getElementById("accessName");
+  var accessPhone = document.getElementById("accessPhone");
+  accessPhone.addEventListener("input", function(){ accessPhone.setCustomValidity(""); });
   var accessManage = document.getElementById("accessManageBtn");
   var accessError = document.getElementById("accessError");
   var loginTimer, sessionVersion = 0;
@@ -3789,7 +3797,7 @@
         return;
       }
       showLogin(record ? "승인 대기 중입니다. 운영자가 승인하면 자동으로 열립니다." :
-        "이름과 Google 이메일을 운영자에게 보내 단원 승인을 신청해 주세요.", false);
+        "이름과 휴대폰 번호를 입력해 단원 승인을 신청해 주세요.", false);
       clearTimeout(loginTimer);
       accessForm.hidden = !!record;
     }, function(){
@@ -3799,21 +3807,35 @@
     });
   }
 
+  function approvalPhone(value){
+    var digits = (value || "").trim().replace(/[- ()]/g, "").replace(/^\+82(1)/, "0$1");
+    return /^01(?:0\d{8}|[16789]\d{7,8})$/.test(digits) ? digits : "";
+  }
+  function displayPhone(digits){
+    return digits.replace(/^(\d{3})(\d{3,4})(\d{4})$/, "$1-$2-$3");
+  }
   accessForm.addEventListener("submit", async function(event){
     event.preventDefault();
     if(!accessRef || !googleUser || isAdminUser() || accessForm.hidden) return;
     var name = accessName.value.trim();
     if(!name){ accessName.focus(); return; }
+    var phone = approvalPhone(accessPhone.value);
+    if(!phone){
+      accessPhone.setCustomValidity("휴대폰 번호를 확인해 주세요. 예: 010-1234-5678");
+      accessPhone.reportValidity();
+      return;
+    }
     var submit = accessForm.querySelector("button");
     submit.disabled = true;
     try{
       var updates = {};
       var stamp = firebase.database.ServerValue.TIMESTAMP;
       updates[ACCESS_PATH + "/" + googleUser.uid] = {
-        name:name, email:googleUser.email, status:"pending", requestedAt:stamp
+        name:name, email:googleUser.email, phone:phone, status:"pending", requestedAt:stamp
       };
       updates[SMS_PATH + "/" + googleUser.uid] = stamp;
       await db.ref().update(updates);
+      accessPhone.value = "";
     }catch(err){
       if(!accessForm.hidden) loginStatus.textContent = "신청을 저장하지 못했습니다. 다시 시도해 주세요.";
     }finally{ submit.disabled = false; }
@@ -3838,6 +3860,11 @@
       var email = document.createElement("small");
       email.textContent = record.email;
       who.appendChild(email);
+      if(pending){
+        var mobile = document.createElement("small");
+        mobile.textContent = record.phone ? displayPhone(record.phone) : "기존 신청 · 번호 미등록";
+        who.appendChild(mobile);
+      }
       row.appendChild(who);
       function action(label, grant){
         var button = document.createElement("button");
@@ -3845,18 +3872,40 @@
         button.className = grant ? "btn-primary" : "btn-danger-text";
         button.textContent = label;
         button.addEventListener("click", async function(){
-          if(!isAdminUser() || !confirm(record.name + " (" + record.email + ")\n" + label + "하시겠습니까?")) return;
+          if(!isAdminUser()) return;
+          var phone = record.phone || "";
+          if(grant && !phone){
+            var entered = prompt("기존 신청입니다. 확인한 신청자 휴대폰 번호를 입력해 주세요. 비워 두면 문자 없이 승인합니다.");
+            if(entered === null) return;
+            phone = approvalPhone(entered);
+            if(entered.trim() && !phone){ accessError.textContent = "휴대폰 번호를 확인해 주세요."; return; }
+          }
+          var question = grant ? (phone ? "승인하고 " + displayPhone(phone) + " 번호로 완료 문자를 보낼까요?" : "문자 없이 승인할까요?") : label + "하시겠습니까?";
+          if(!confirm(record.name + " (" + record.email + ")\n" + question)) return;
           accessError.textContent = "";
           button.disabled = true;
           try{
-            // 다른 운영 창에서 이미 처리했거나 새로 접수된 신청은 덮어쓰지 않는다.
-            var result = await child.ref.transaction(function(current){
-              if(!current || current.status !== record.status || current.email !== record.email ||
-                 current.requestedAt !== record.requestedAt || current.name !== record.name) return;
-              return grant ? Object.assign({}, current, {status:"approved"}) : null;
-            }, undefined, false);
-            if(!result.committed) accessError.textContent = "이미 변경된 신청입니다. 목록을 다시 확인해 주세요.";
-            else {
+            if(grant){
+              // 두 운영 창에서 동시에 승인해도 Firebase가 대기 중인 동일 신청 한 건만 허용한다.
+              var changes = {};
+              changes[ACCESS_PATH + "/" + child.key] = {
+                name:record.name, email:record.email, requestedAt:record.requestedAt, status:"approved"
+              };
+              if(phone) changes[APPROVAL_SMS_PATH + "/" + child.key] = {phone:phone, requestedAt:record.requestedAt};
+              changes[SMS_PATH + "/" + child.key] = null;
+              await db.ref().update(changes);
+            } else {
+              var result = await child.ref.transaction(function(current){
+                if(!current || current.status !== record.status || current.email !== record.email ||
+                   current.requestedAt !== record.requestedAt || current.name !== record.name) return;
+                return null;
+              }, undefined, false);
+              if(!result.committed){ accessError.textContent = "이미 변경된 신청입니다. 목록을 다시 확인해 주세요."; return; }
+              if(!pending){
+                await db.ref(APPROVAL_SMS_PATH).child(child.key).transaction(function(job){
+                  if(!job || Math.abs(job.requestedAt) === record.requestedAt) return null;
+                }, undefined, false);
+              }
               // 이전 신청을 처리하는 동안 새 신청이 들어온 경우 새 알림을 지우지 않는다.
               db.ref(SMS_PATH).child(child.key).transaction(function(stamp){
                 if(stamp === null || Math.abs(stamp) === record.requestedAt) return null;
