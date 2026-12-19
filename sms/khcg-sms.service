@@ -1,0 +1,31 @@
+[Unit]
+Description=KHCG membership approval SMS
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+DynamicUser=yes
+EnvironmentFile=/etc/sms-relay.env
+EnvironmentFile=/etc/khcg-sms.env
+Environment=KHCG_ADMIN_PHONE=@sender
+UnsetEnvironment=RELAY_SECRET
+ExecStart=/usr/bin/node /opt/khcg-sms/worker.cjs --run
+Restart=on-failure
+RestartSec=20
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

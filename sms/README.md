@@ -1,11 +1,11 @@
 # 단원 승인 신청 알림
 
-운영자 브라우저가 닫혀 있어도 발송하려면 알리고에 등록된 발송 IP의 서버에서 Node.js 22 이상으로 작업자 한 개를 상시 실행합니다. 기존 문자 서버와 별도 프로세스이며 외부에서 접속할 포트가 없습니다.
+farm-pro의 알리고 등록 서버에서 `khcg-sms.service`가 실행됩니다. 운영자 브라우저가 닫혀 있어도 동작하며 기존 문자 서버와 별도 프로세스입니다. 외부에서 접속할 포트가 없습니다. 운영 서버에서 확인한 Node.js 버전은 20.20.2입니다.
 
 1. Firebase 프로젝트 `khmasscg`에서 이 작업자만 사용하는 전용 이메일/비밀번호 계정을 생성합니다. 신뢰할 수 있는 관리자 환경에서 Firebase Admin SDK의 `setCustomUserClaims(uid, { khcg_sms: true })`로 전용 계정에만 권한을 줍니다. 운영자 Google 계정이나 단원 계정을 사용하지 않습니다. 이 계정은 알림 대기 경로만 읽고 처리할 수 있습니다.
-2. 작업자 환경에 `KHCG_FIREBASE_API_KEY`(이 프로젝트의 웹 API 키), `KHCG_WORKER_EMAIL`, `KHCG_WORKER_PASSWORD`, `KHCG_ADMIN_PHONE`(수신 휴대폰 번호 1개), `ALIGO_USER_ID`, `ALIGO_API_KEY`, `ALIGO_SENDER`(등록 발신번호)를 주입합니다. 값은 저장소·브라우저·로그에 남기지 않습니다.
-3. `node sms/worker.cjs --test`로 알리고의 비과금 테스트 모드를 확인합니다. 이 명령은 대기 기록을 읽거나 지우지 않습니다. 운영 전에 오래된 미처리 신청은 사이트에서 승인 또는 거절합니다.
-4. 서버의 서비스 관리자로 `node sms/worker.cjs --run`을 실행하고 자동 재시작을 설정합니다. 승인 신청이 저장되면 15초 간격으로 한 건씩 처리합니다. SMS 비용은 알리고 계정에서 차감됩니다.
+2. 서버의 `/etc/khcg-sms.env`에 `KHCG_FIREBASE_API_KEY`, `KHCG_WORKER_EMAIL`, `KHCG_WORKER_PASSWORD`를 설정합니다. 기존 `/etc/sms-relay.env`의 `ALIGO_USER_ID`, `ALIGO_API_KEY`, `ALIGO_SENDER`를 함께 사용합니다. 두 파일 모두 root 전용(600)입니다. 서비스의 `KHCG_ADMIN_PHONE=@sender`는 등록 발신번호를 수신번호로도 사용한다는 뜻입니다. 발신번호 변경 후 작업자를 재시작하면 수신번호도 바뀝니다.
+3. 같은 환경에서 `node /opt/khcg-sms/worker.cjs --test`로 알리고 비과금 테스트를, `--check`로 대기 건수를 확인합니다. 두 명령 모두 대기 기록을 변경하지 않습니다.
+4. `sms/worker.cjs`는 `/opt/khcg-sms/worker.cjs`에, 서비스 파일은 `/etc/systemd/system/khcg-sms.service`에 설치합니다. `systemctl daemon-reload`와 `systemctl enable --now khcg-sms.service`로 자동 실행을 설정합니다. 승인 신청이 저장되면 15초 간격으로 한 건씩 처리합니다. SMS 비용은 알리고 계정에서 차감됩니다.
 
 `gyoha-guitar-sms/{uid}`에는 이름, 연락처, 이메일 없이 신청 시각만 기록합니다. 발송 직전에 조건부 쓰기로 시각의 부호를 변경합니다. 다른 작업자가 먼저 처리했거나 새 신청으로 바뀌었다면 건너뜁니다. 알리고가 접수하면 해당 기록만 지우고, 명시적으로 거절하면 재시도 대기 시간을 최대 15분까지 늘립니다. 통신 중단 등으로 접수 여부가 불명확하면 음수 상태를 유지합니다. 이 경우 알리고 발송 내역을 확인하고 미접수일 때만 동일 시각의 양수로 복구합니다. 사이트에서 승인이나 거절을 먼저 처리하면 남은 알림을 정리합니다. 실제 수신 여부는 알리고 발송 내역에서 확인합니다.
 

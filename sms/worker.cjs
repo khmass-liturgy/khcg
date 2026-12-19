@@ -10,8 +10,9 @@ function createWorker(env, request = fetch) {
     if (!env[key]?.trim()) throw new Error('Missing ' + key);
     return env[key].trim();
   }
-  const sender = required('ALIGO_SENDER').replace(/-/g, '');
-  const receiver = required('KHCG_ADMIN_PHONE').replace(/-/g, '');
+  const sender = required('ALIGO_SENDER').replace(/[- ()]/g, '');
+  const recipient = required('KHCG_ADMIN_PHONE');
+  const receiver = recipient === '@sender' ? sender : recipient.replace(/[- ()]/g, '');
   if (!/^\d{8,16}$/.test(sender) || !/^01\d{8,9}$/.test(receiver)) throw new Error('Invalid SMS configuration');
   const params = { key: required('ALIGO_API_KEY'), user_id: required('ALIGO_USER_ID'),
     receiver, sender, msg_type: 'SMS', msg: message };
@@ -69,18 +70,27 @@ function createWorker(env, request = fetch) {
     // An ambiguous response remains marked until checked in Aligo's sending history.
     return status;
   }
-  return { poll, test: () => send(true) };
+  async function check() {
+    await signIn();
+    const snapshot = await (await db('')).json();
+    return Object.values(snapshot || {}).filter(value => value > 0).length;
+  }
+  return { poll, check, test: () => send(true) };
 }
 
 async function main() {
   const worker = createWorker(process.env);
+  if (process.argv[2] === '--check') {
+    console.log('Firebase queue accessible, waiting:', await worker.check());
+    return;
+  }
   if (process.argv[2] === '--test') {
     const status = await worker.test();
     console.log('Aligo test mode:', status);
     if (status !== 'accepted') process.exitCode = 1;
     return;
   }
-  if (process.argv[2] !== '--run') throw new Error('Specify --test or --run');
+  if (process.argv[2] !== '--run') throw new Error('Specify --test, --check or --run');
   let wait = 15000;
   for (;;) {
     let result;

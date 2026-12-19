@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { createWorker, message } = require('./sms/worker.cjs');
 
-function scenario(response) {
+function scenario(response, settings = {}) {
   const env = { ALIGO_SENDER:'0212345678', KHCG_ADMIN_PHONE:'01000000000', ALIGO_API_KEY:'mock',
     ALIGO_USER_ID:'test', KHCG_FIREBASE_API_KEY:'mock', KHCG_WORKER_EMAIL:'test@example.org', KHCG_WORKER_PASSWORD:'mock' };
   let stamp = 123, revision = 1;
@@ -25,9 +25,20 @@ function scenario(response) {
     }
     return Response.json(stamp, {headers:{etag:String(revision)}});
   }
-  return { worker:createWorker(env,request), sends, getStamp:()=>stamp };
+  return { worker:createWorker({...env,...settings},request), sends, getStamp:()=>stamp };
 }
 const ok = {result_code:1,success_cnt:1,error_cnt:0};
+test('operator uses the registered mobile sender; connectivity check does not consume requests',async()=>{
+  const {worker,sends,getStamp}=scenario(ok,{ALIGO_SENDER:'010-1234-5678', KHCG_ADMIN_PHONE:'@sender'});
+  assert.equal(await worker.check(),1);
+  assert.equal(sends.length,0);
+  assert.equal(getStamp(),123);
+  await worker.test();
+  assert.equal(sends[0].sender,'01012345678');
+  assert.equal(sends[0].receiver,sends[0].sender);
+  assert.equal(sends[0].testmode_yn,'Y');
+  assert.throws(()=>scenario(ok,{KHCG_ADMIN_PHONE:'@sender'}),/Invalid SMS/);
+});
 test('simultaneous checks send one fixed short message to the configured operator',async()=>{
   const {worker,sends,getStamp}=scenario(ok);
   await Promise.all([worker.poll(),worker.poll()]);
