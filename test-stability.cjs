@@ -101,4 +101,19 @@ runtime.pendingWrites['gyoha-guitar/rehearsals/a/time'] = '00:00';
 runtime.renderStateFromRemote();
 assert.strictEqual(runtime.state.rehearsals[0].time, '00:00');
 
+// 구버전이 time만 다시 저장해도 지정 시각을 표시하고, 자동 재저장하지 않는다.
+runtime.pendingWrites = {};
+runtime.remoteMainData.rehearsals = {
+  a: { id: 'a', time: '20:10', startTime: '12:30' },
+  b: { id: 'b', time: '19:15', startTime: 'invalid' }
+};
+runtime.saveState = () => { throw new Error('시작 시간의 반복 저장'); };
+runtime.renderStateFromRemote();
+assert.deepStrictEqual(runtime.state.rehearsals.map(r => r.time), ['12:30', '19:15']);
+assert.strictEqual(runtime.savedViewState.rehearsals[0].time, '12:30');
+assert.strictEqual(runtime.remoteMainData.rehearsals.a.time, '20:10');
+runtime.pendingWrites['gyoha-guitar/rehearsals/a/startTime'] = '20:10';
+runtime.renderStateFromRemote();
+assert.strictEqual(runtime.state.rehearsals[0].time, '20:10');
+
 console.log('KHCG_STABILITY_TEST_OK');
