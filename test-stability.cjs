@@ -116,4 +116,22 @@ runtime.pendingWrites['gyoha-guitar/rehearsals/a/startTime'] = '20:10';
 runtime.renderStateFromRemote();
 assert.strictEqual(runtime.state.rehearsals[0].time, '20:10');
 
+// 직접 지정한 날짜는 회차에만 적용되고 자동 날짜로 복원하면 최신 연습 일정을 따른다.
+const datesStart = html.indexOf('  var MONTHLY_RECITAL_START_KEY');
+const datesEnd = html.indexOf('  function ensureMonthlyRecitalSlots(');
+assert(datesStart !== -1 && datesEnd > datesStart);
+const rehearsal = { date: '2026-12-17', monthlyRecital: true };
+const dates = { state: { rehearsals: [rehearsal] } };
+vm.runInNewContext(html.slice(datesStart, datesEnd), dates);
+const recital = dates.createMonthlyRecital('2026-12');
+assert.strictEqual(dates.monthlyRecitalDateInfo(recital).date, '2026-12-17');
+recital.dateOverride = '2027-01-02';
+rehearsal.date = '2026-12-23';
+assert.strictEqual(dates.monthlyRecitalDateInfo(recital).date, '2027-01-02');
+assert.strictEqual(dates.monthlyRecitalDateInfo(dates.createMonthlyRecital('2027-01')).date, '2027-01-28');
+delete recital.dateOverride;
+assert.strictEqual(dates.monthlyRecitalDateInfo(recital).date, '2026-12-23');
+rehearsal.cancelled = true;
+assert.strictEqual(dates.monthlyRecitalDateInfo(recital).date, '2026-12-24');
+
 console.log('KHCG_STABILITY_TEST_OK');

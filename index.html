@@ -819,7 +819,7 @@
   <!-- ===================== 월례발표회 ===================== -->
   <section id="tab-recitals">
     <div class="section-head"><h2>월례발표회</h2></div>
-    <p style="font-size:13.5px;color:var(--ink-soft);margin:-8px 0 16px;">연습(수업) 일정에서 ‘월례발표회 일정’으로 표시한 날짜를 기준으로 회차를 관리합니다.</p>
+    <p style="font-size:13.5px;color:var(--ink-soft);margin:-8px 0 16px;">회차별로 지정한 날짜가 없으면 연습(수업) 일정의 월례발표회 날짜를 따릅니다.</p>
     <div id="monthlyRecitalList" class="recital-grid"></div>
     <div id="monthlyRecitalHistoryWrap" style="margin-top:30px;">
       <h3 style="font-size:15px;color:var(--wood);margin-bottom:10px;">📜 지난 발표회 내역 <span style="color:var(--ink-faint);font-weight:400;">최근 6회</span></h3>
@@ -930,7 +930,7 @@
 </div>
 
 <footer class="app-footer">
-  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.20-2</span>
+  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.23-1</span>
 </footer>
 
 <!-- ===================== 악보 모달 ===================== -->
@@ -1147,7 +1147,14 @@
       </div>
       <div class="modal-body">
         <input type="hidden" id="monthlyRecitalId">
-        <p id="monthlyRecitalDateLabel" style="margin:0 0 16px;padding:10px 12px;background:var(--status-practice-bg);border-radius:9px;color:var(--wood-dark);font-size:13.5px;font-weight:700;"></p>
+        <div class="field">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <label for="monthlyRecitalDate">발표회 날짜 *</label>
+            <button type="button" class="btn-text" id="resetMonthlyRecitalDate" hidden>자동 날짜로 복원</button>
+          </div>
+          <input type="date" id="monthlyRecitalDate" required aria-describedby="monthlyRecitalDateLabel">
+          <span class="hint" id="monthlyRecitalDateLabel" aria-live="polite"></span>
+        </div>
         <div class="field">
           <label>발표자 및 발표곡</label>
           <button type="button" id="copyPreviousMonthlyRecital" class="btn-secondary" style="align-self:flex-start;">지난달 발표자·곡명 가져오기</button>
@@ -1331,7 +1338,7 @@
     return iso.replace(/-/g,".") + " (" + DOW[d.getDay()] + ")";
   }
 
-  // 월례발표회는 2026년 8월 28회부터, 매월 넷째 목요일에 진행한다.
+  // 회차는 기준 월로 정하고, 실제 발표회 날짜는 회차별로 변경할 수 있다.
   var MONTHLY_RECITAL_START_KEY = "2026-08";
   var MONTHLY_RECITAL_START_ROUND = 28;
 
@@ -1371,12 +1378,17 @@
       return isMonthlyRecitalRehearsal(rehearsal) && monthKeyFromISO(rehearsal.date) === monthKey;
     }).sort(function(a,b){ return a.date.localeCompare(b.date); })[0] || null;
   }
-  function monthlyRecitalDateInfo(recital){
+  function automaticRecitalDate(recital){
     var scheduled = monthlyRecitalSchedule(recital.month);
     return {
-      date: scheduled ? scheduled.date : recital.date,
-      fromSchedule: !!scheduled
+      date: scheduled ? scheduled.date : (recital.date || fourthThursday(recital.month)),
+      label: scheduled ? "연습(수업) 일정 기준" : "넷째 목요일 예정"
     };
+  }
+  function monthlyRecitalDateInfo(recital){
+    return recital.dateOverride
+      ? { date: recital.dateOverride, label: "직접 지정" }
+      : automaticRecitalDate(recital);
   }
   function ensureMonthlyRecitalSlots(){
     var changed = false;
@@ -2962,7 +2974,7 @@
         '<span class="round">'+recital.round+'회</span>'+
         '<span style="font-size:12px;font-weight:700;color:var(--status-practice);">'+label+'</span>'+
       '</div>'+
-      '<div class="date">'+formatDateFull(dateInfo.date)+' · '+(dateInfo.fromSchedule ? '연습(수업) 일정 기준' : '넷째 목요일 예정')+'</div>'+
+      '<div class="date">'+escapeHtml(formatDateFull(dateInfo.date))+' · '+dateInfo.label+'</div>'+
       '<div class="recital-label">발표 순서</div>'+performanceHtml+
       '<div class="recital-actions"><button type="button" class="btn-secondary" data-edit-recital="'+recital.id+'">입력·수정</button>'+
       (recital.month < todayISO().slice(0,7) ? ' <button type="button" class="btn-secondary" data-copy-recital="'+escapeHtml(recital.id)+'">발표목록 복사</button>' : '')+'</div>'+
@@ -2990,16 +3002,43 @@
     }
   }
 
+  var recitalDateInput = document.getElementById("monthlyRecitalDate");
+  var resetRecitalDate = document.getElementById("resetMonthlyRecitalDate");
+  var originalPerformanceRows;
+
+  function showRecitalDateSource(manual, label){
+    resetRecitalDate.hidden = !manual;
+    document.getElementById("monthlyRecitalDateLabel").textContent = manual
+      ? "이 회차에만 적용됩니다. 연습 일정은 바뀌지 않습니다."
+      : label + " · 날짜를 바꾸면 이 회차에만 적용됩니다.";
+  }
+  recitalDateInput.addEventListener("input", function(){
+    recitalDateInput.dataset.action = "set";
+    showRecitalDateSource(true);
+  });
+  resetRecitalDate.addEventListener("click", function(){
+    var id = document.getElementById("monthlyRecitalId").value;
+    var recital = state.monthlyRecitals.find(function(item){ return item.id === id; });
+    if(!recital || !isAdminUser()) return;
+    var automatic = automaticRecitalDate(recital);
+    recitalDateInput.value = automatic.date;
+    recitalDateInput.dataset.action = "reset";
+    showRecitalDateSource(false, automatic.label);
+  });
+
   function openMonthlyRecitalModal(id){
     var recital = state.monthlyRecitals.find(function(item){ return item.id === id; });
     if(!recital) return;
     document.getElementById("monthlyRecitalId").value = recital.id;
     document.getElementById("monthlyRecitalModalTitle").textContent = recital.round + "회 월례발표회";
     var dateInfo = monthlyRecitalDateInfo(recital);
-    document.getElementById("monthlyRecitalDateLabel").textContent = formatDateFull(dateInfo.date) + " · " + (dateInfo.fromSchedule ? "연습(수업) 일정 기준" : "넷째 목요일 예정");
+    recitalDateInput.value = dateInfo.date;
+    recitalDateInput.dataset.action = "";
+    showRecitalDateSource(!!recital.dateOverride, dateInfo.label);
     renderMonthlyRecitalPerformanceRows(recital);
+    originalPerformanceRows = JSON.stringify(monthlyRecitalPerformancesFromRows().performances);
     openModal("monthlyRecitalModalOverlay");
-    document.querySelector("#monthlyRecitalPerformanceRows select").focus();
+    recitalDateInput.focus();
   }
 
   function monthlyRecitalPerformanceRowHtml(performance){
@@ -3157,17 +3196,22 @@
 
   document.getElementById("monthlyRecitalForm").addEventListener("submit", function(e){
     e.preventDefault();
-    if(!document.body.classList.contains("is-admin")) return;
+    if(!isAdminUser() || !recitalDateInput.reportValidity()) return;
     var id = document.getElementById("monthlyRecitalId").value;
     var recital = state.monthlyRecitals.find(function(item){ return item.id === id; });
     if(!recital) return;
     var result = monthlyRecitalPerformancesFromRows();
-    if(result.invalid){
+    var rowsChanged = JSON.stringify(result.performances) !== originalPerformanceRows;
+    if(rowsChanged && result.invalid){
       alert("발표곡을 입력한 줄에는 발표 단원을 선택해주세요.");
       return;
     }
-    recital.performances = result.performances;
+    // 날짜만 바꿀 때는 기존 발표자 정보나 다른 기기에서 수정한 목록을 덮어쓰지 않는다.
+    if(rowsChanged) recital.performances = result.performances;
+    if(recitalDateInput.dataset.action === "set") recital.dateOverride = recitalDateInput.value;
+    if(recitalDateInput.dataset.action === "reset") delete recital.dateOverride;
     saveState();
+    flushSaveState();
     closeModal("monthlyRecitalModalOverlay");
     renderMonthlyRecitals();
   });
@@ -3271,8 +3315,7 @@
       return;
     }
 
-    if(!r.attendance) r.attendance = {};
-    var att = r.attendance;
+    var att = r.attendance || {};
     var externalAttendees = externalAttendeeNames(r);
     renderExternalAttendees(r);
 
