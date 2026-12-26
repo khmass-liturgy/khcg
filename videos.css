@@ -18,7 +18,9 @@
 #videoWorkspace h3{margin:0;font-size:17px;color:var(--wood)}
 #videoWorkspace a{display:inline-block;text-decoration:none}
 #videoWorkspace button:disabled{cursor:wait;opacity:.55}
-#videoWorkspace #vSearch{width:min(260px,100%)}
+#videoWorkspace .v-filters{display:grid;gap:10px;grid-template-columns:1fr 1.4fr 1fr 1.25fr;margin:12px 0 16px}
+#videoWorkspace .v-filters label{min-width:0}
+#videoWorkspace .v-category{display:inline-block;margin:0 9px 4px 0;padding:3px 9px;border-radius:6px;font-size:12px;font-weight:600;background:var(--status-done-bg);color:var(--status-done)}
 #videoWorkspace .v-file{position:relative;cursor:pointer;overflow:hidden}
 #videoWorkspace #vSource{position:absolute;inset:0;opacity:0;cursor:pointer}
 #videoWorkspace .v-file:focus-within{outline:2px solid var(--gold)}
@@ -44,6 +46,7 @@
 #videoWorkspace :is(.v-box,video,#vStatus){scroll-margin-top:85px}
 #videoWorkspace #vDownloads:empty,#videoWorkspace #vFiles:empty,#videoWorkspace #vQuota:empty{display:none}
 @media(max-width:760px){
+  #videoWorkspace .v-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
   #videoWorkspace .v-work,#videoWorkspace #vLink .v-pair{grid-template-columns:minmax(0,1fr)}
   #videoWorkspace :is(.v-box,.v-row){padding:13px}
   #videoWorkspace .v-tools button{font-size:13px;flex:1 1 auto;padding:10px 9px}

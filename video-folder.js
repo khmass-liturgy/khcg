@@ -88,6 +88,7 @@ export function matchingPost(index,request){
   if(index.state!=='ready'||!item || item.size!==request.size || !request.performer || !request.song || !request.date || !request.title) return null;
   const {date,title,performer,song,start,duration,size}=request;
   const data={date,title,performer,song,size,url:item.url,oneDriveId:item.id};
+  if(request.category)data.category=request.category;
   if(Number.isFinite(start))data.start=start;
   if(Number.isFinite(duration))data.duration=duration;
   return {key:'one-'+item.id.replaceAll('_','__').replaceAll('!','_b'),data};

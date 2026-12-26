@@ -4,6 +4,15 @@ import assert from 'node:assert/strict';
 import { seconds, stamp, safeName } from './video-editor.js';
 import { videoLink, readLinks, matchingPost } from './video-folder.js';
 import { VideoDrive, sendChunks } from './video-drive.js';
+import { videoCategory } from './videos.js';
+
+test('existing performances follow their title, explicit category takes priority',()=>{
+  for(const [title,category] of [['12회 월례 발표회','월례발표회'],['제3회 송년연주회','송년연주회'],
+    ['제1회 뮤직 캠프','뮤직캠프'],['봄 연주회','기타 연주회'],['합주 연습','연습·수업'],['기타반','기타']]){
+    assert.equal(videoCategory({title}),category);
+  }
+  assert.equal(videoCategory({title:'제3회 송년연주회',category:'연습·수업'}),'연습·수업');
+});
 
 test('long recordings, fractional times and invalid minute values',()=>{
   for(const t of [0, 61, 3599.999, 3600, 49369.25]) assert.equal(seconds(stamp(t)),t);
@@ -30,6 +39,7 @@ test('OneDrive imports only a requested clip from a fresh, view-only index',asyn
   const index=await read();
   assert.equal(matchingPost(index,request).key,'one-AB_b123');
   assert.equal(matchingPost(index,request).data.url,entry.url);
+  assert.equal(matchingPost(index,{...request,category:'뮤직캠프'}).data.category,'뮤직캠프');
   assert.equal(matchingPost(index,{...request,size:100}),null);
   assert.equal(matchingPost(index,{...request,name:'나.mp4'}),null);
   for(const change of [{state:'private'},{state:'review'},{checkedAt:now-500000},{version:0}])

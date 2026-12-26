@@ -1,7 +1,19 @@
 import { VideoDrive } from './video-drive.js?v=20261226-1';
-import { OneDriveFolder, videoLink, readLinks, readLinkFile, matchingPost } from './video-folder.js?v=20261226-2';
+import { OneDriveFolder, videoLink, readLinks, readLinkFile, matchingPost } from './video-folder.js?v=20261226-3';
 import { seconds,stamp,renderClip,tempFile,safeName } from './video-editor.js?v=20261226-2';
 
+const categories=['월례발표회','송년연주회','뮤직캠프','기타 연주회','연습·수업','기타'];
+const categoryOptions='<option value="">공연명으로 자동 분류</option>'+categories.map(name=>'<option>'+name+'</option>').join('');
+export function videoCategory(v){
+  if(categories.includes(v.category))return v.category;
+  const title=String(v.title||'').replace(/\s/g,'');
+  if(/월례|월말발표|월간발표/.test(title))return '월례발표회';
+  if(/송년|연말연주/.test(title))return '송년연주회';
+  if(/뮤직캠프|음악캠프|기타캠프|musiccamp/i.test(title))return '뮤직캠프';
+  if(/연습|수업|레슨|리허설/.test(title))return '연습·수업';
+  if(/연주회|공연|음악회|발표회|콘서트/.test(title))return '기타 연주회';
+  return '기타';
+}
 const markup = `
 <div class="v-admin" hidden>
   <div class="v-tools">
@@ -84,6 +96,7 @@ const markup = `
         <label>행사<select id="vRecital"><option value="">기타 연주회 · 직접 입력</option></select></label>
         <label>발표 순서<select id="vOrder"><option value="">직접 입력</option></select></label>
         <label>공연명<input id="vTitle" maxlength="90" placeholder="예) 제3회 송년연주회"></label>
+        <label>영상 분류<select id="vCategory">${categoryOptions}</select></label>
         <label>공연 날짜<input type="date" id="vDate"></label>
         <label>연주자<input id="vName" maxlength="60" placeholder="이름 또는 합주팀"></label>
         <label>곡명<input id="vSong" maxlength="130" placeholder="곡명 · 작곡자"></label>
@@ -106,6 +119,7 @@ const markup = `
     <div class="v-pair">
       <label>공연명<input id="vLinkTitle" required maxlength="90"></label>
       <label>공연 날짜<input type="date" id="vLinkDate" required></label>
+      <label>영상 분류<select id="vLinkCategory">${categoryOptions}</select></label>
       <label>연주자<input id="vLinkName" required maxlength="60"></label>
       <label>곡명<input id="vLinkSong" required maxlength="130"></label>
     </div>
@@ -117,7 +131,13 @@ const markup = `
 </div>
 <div id="vStatus" role="status"></div>
 <div id="vWatch" class="v-box" hidden></div>
-<div class="v-between"><h3 id="vTotal">영상 목록</h3><input type="search" id="vSearch" aria-label="영상 검색" placeholder="연주자 · 곡명 · 공연명 검색"></div>
+<div class="v-between"><h3 id="vTotal" aria-live="polite">영상 목록</h3><button id="vReset" class="btn-text" hidden>전체 보기</button></div>
+<div class="v-filters">
+  <label>분류<select id="vFilterCategory"></select></label>
+  <label>공연<select id="vFilterEvent"></select></label>
+  <label>연주자<select id="vFilterPlayer"></select></label>
+  <label>검색<input type="search" id="vSearch" aria-label="영상 검색" placeholder="곡명 · 연주자 · 공연명"></label>
+</div>
 <div id="vLibrary"></div>`;
 
 const bytes=n=> n>=1e9?(n/1e9).toFixed(2)+' GB':(n/1e6).toFixed(1)+' MB';
@@ -238,18 +258,34 @@ export function mount(root,app){
     box.append(tools,el('p','영상이 열리지 않으면 해당 저장소에서 보기 권한을 받은 계정으로 로그인해 주세요.','v-note'));
     box.scrollIntoView({block:'nearest'});
   }
+  function filterOptions(id,label,values){
+    const field=$(id), old=field.value;
+    const options=[...new Set(values.filter(Boolean))];
+    field.replaceChildren(new Option(label,''),...options.map(v=>new Option(v,v)));
+    if(options.includes(old))field.value=old;
+    return field.value;
+  }
   function library(){
     const term=$('Search').value.trim().toLowerCase();
-    const records=Object.entries(app.videos()).filter(([,v])=>v && typeof v.date==='string' && videoLink(v.url) &&
-      [v.title,v.performer,v.song,v.date].join(' ').toLowerCase().includes(term))
+    const all=Object.entries(app.videos()).filter(([,v])=>v && typeof v.date==='string' && videoLink(v.url))
       .sort(([,a],[,b])=>b.date.localeCompare(a.date)||(a.start||0)-(b.start||0));
-    $('Total').textContent='영상 목록 · '+records.length+'편';
+    const cat=filterOptions('FilterCategory','전체 분류',categories.filter(name=>all.some(([,v])=>videoCategory(v)===name)));
+    const byCategory=all.filter(([,v])=>!cat||videoCategory(v)===cat);
+    const event=filterOptions('FilterEvent','전체 공연',byCategory.map(([,v])=>v.title));
+    const byEvent=byCategory.filter(([,v])=>!event||v.title===event);
+    const performer=filterOptions('FilterPlayer','전체 연주자',byEvent.map(([,v])=>v.performer).sort((a,b)=>String(a).localeCompare(String(b),'ko')));
+    const records=byEvent.filter(([,v])=>(!performer||v.performer===performer) &&
+      [v.title,v.performer,v.song,v.date,videoCategory(v)].join(' ').toLowerCase().includes(term));
+    $('Reset').hidden=!(cat||event||performer||term);
+    $('Total').textContent='영상 목록 · '+records.length+'편'+($('Reset').hidden?'':' / 전체 '+all.length+'편');
     const list=$('Library');
     list.replaceChildren();
-    if(!records.length) list.append(el('div',term?'검색 결과가 없습니다.':'아직 게시된 연주 영상이 없습니다.','v-empty'));
+    if(!records.length) list.append(el('div',all.length?'조건에 맞는 영상이 없습니다. 전체 보기를 눌러 다시 찾아보세요.':'아직 게시된 연주 영상이 없습니다.','v-empty'));
     for(const [id,v] of records){
       const ref=videoLink(v.url);
-      const play=button('▶ 재생',()=>{history.replaceState(null,'',shareUrl(id));view(id);},'btn-secondary');
+      const play=link('▶ 재생',ref.url);
+      play.title=ref.provider+'에서 재생 (새 탭)';
+      play.setAttribute('aria-label',v.performer+' · '+v.song+' 재생 (새 탭)');
       const buttons=[play,button('링크 복사',()=>share(id,v,true))];
       if(navigator.share)buttons.push(button('공유',()=>share(id,v,false)));
       if(admin){
@@ -258,16 +294,26 @@ export function mount(root,app){
           try{await app.save(id,null);status('게시를 내렸습니다. 저장소에서도 보기 권한을 확인해 주세요.');}catch(e){report(e);}
         }));
       }
-      list.append(item(v.performer+' · '+v.song,v.date+'  /  '+v.title+'  ·  '+ref.provider+(v.duration?'  ·  '+stamp(v.duration):''),...buttons));
+      const row=item(v.performer+' · '+v.song,v.date+'  /  '+v.title+'  ·  '+ref.provider+(v.duration?'  ·  '+stamp(v.duration):''),...buttons);
+      row.firstChild.prepend(el('span',videoCategory(v),'v-category'));
+      list.append(row);
     }
   }
   $('Search').oninput=library;
+  $('FilterCategory').onchange=()=>{$('FilterEvent').value=$('FilterPlayer').value='';library();};
+  $('FilterEvent').onchange=()=>{$('FilterPlayer').value='';library();};
+  $('FilterPlayer').onchange=library;
+  $('Reset').onclick=()=>{
+    for(const id of ['FilterCategory','FilterEvent','FilterPlayer','Search'])$(id).value='';
+    library();
+  };
   function openLink(v={},id=null,file=null,name=null){
     if(!admin || busy)return;
     editId=id;
     linkFile=file;
     manualName=name;
     $('LinkTitle').value=v.title||'';
+    $('LinkCategory').value=v.category||'';
     $('LinkDate').value=v.date||app.today();
     $('LinkName').value=v.performer||'';
     $('LinkSong').value=v.song||'';
@@ -291,7 +337,7 @@ export function mount(root,app){
     if(busy||syncing||!app.isAdmin())return;
     const ref=videoLink($('Url').value);
     if(!ref && !linkFile) return status('OneDrive 또는 Google Drive의 동영상 파일 링크를 확인해 주세요.',true);
-    const v={title:$('LinkTitle').value.trim(),date:$('LinkDate').value,performer:$('LinkName').value.trim(),song:$('LinkSong').value.trim()};
+    const v={title:$('LinkTitle').value.trim(),category:$('LinkCategory').value,date:$('LinkDate').value,performer:$('LinkName').value.trim(),song:$('LinkSong').value.trim()};
     if(!v.title||!v.song||!v.performer)return status('공연명, 연주자와 곡명을 입력해 주세요.',true);
     const prior=app.videos()[editId];
     if(editId&&!prior)return status('이미 내려간 영상입니다.',true);
@@ -375,8 +421,8 @@ export function mount(root,app){
     waiting=waiting.filter(f=>f.name!==name);
     persist();
   }
-  function enqueue({name,size},{title,date,performer,song,start,end}){
-    const f={name,size,title,date,performer,song};
+  function enqueue({name,size},{title,date,performer,song,start,end,category}){
+    const f={name,size,title,date,performer,song,category};
     if(Number.isFinite(start)&&end>start)Object.assign(f,{start,duration:end-start});
     waiting=waiting.filter(x=>x.name!==name);
     waiting.push(f);
@@ -559,6 +605,7 @@ export function mount(root,app){
     if(!select)$('Order').value=prior;
   }
   $('Recital').onchange=()=>{
+    $('Category').value='';
     orders(true);
     if(!$('Recital').value){$('Title').value='';$('Date').value=app.today();}
     $('Name').value=$('Song').value='';updateCaption();
@@ -653,7 +700,7 @@ export function mount(root,app){
   }
   function pick(){
     const span=selection();
-    return span && {...span,title:$('Title').value.trim(),date:$('Date').value,performer:$('Name').value.trim(),
+    return span && {...span,title:$('Title').value.trim(),category:$('Category').value,date:$('Date').value,performer:$('Name').value.trim(),
       song:$('Song').value.trim(),always:$('Always').value==='yes'};
   }
   $('Preview').onclick=()=>playCut(pick());
@@ -669,6 +716,7 @@ export function mount(root,app){
   function editCut(i){
     const c=queue[i];editing=i;preview=null;player.pause();player.currentTime=c.start;
     $('Title').value=c.title;$('Date').value=c.date;$('Order').value='';
+    $('Category').value=c.category||'';
     $('Name').value=c.performer;$('Song').value=c.song;
     $('Start').value=stamp(c.start);$('End').value=stamp(c.end);
     $('Always').value=c.always?'yes':'no';
@@ -733,7 +781,7 @@ export function mount(root,app){
           if(g){
             guard();
             const result=await drive.upload(file,file.name,folder,show,signal);
-            const v={title:c.title,date:c.date,performer:c.performer,song:c.song,start:c.start,
+            const v={title:c.title,category:c.category||'',date:c.date,performer:c.performer,song:c.song,start:c.start,
               duration:c.end-c.start,driveId:result.id,size:file.size,url:'https://drive.google.com/file/d/'+result.id+'/view'};
             try{await app.save(result.id,v);}
             catch(e){
