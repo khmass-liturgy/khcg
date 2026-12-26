@@ -1,11 +1,17 @@
 // node --test test-videos.mjs · no login, network or production writes
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { seconds, stamp, safeName, framing } from './video-editor.js';
+import { seconds, stamp, safeName, framing, showCaption } from './video-editor.js';
 import { videoLink, readLinks, readLinkFile, matchingPost,clipDetails,eventFolder } from './video-folder.js';
 import { VideoDrive, sendChunks } from './video-drive.js';
 import { videoCategory } from './videos.js';
 import { guitarRoom, reverbLevel, clipVolume } from './video-reverb.js';
+
+test('captions last for the first 20 seconds of each clip or the whole clip',()=>{
+  for(const t of [0,7,19.999])assert.equal(showCaption({always:false},t),true);
+  assert.equal(showCaption({always:false},20),false);
+  assert.equal(showCaption({always:true},60),true);
+});
 
 test('volume defaults, mute, dry gain, reverb gain and peak limiting',()=>{
   assert.deepEqual([undefined,NaN,0,-1,65,125,500].map(clipVolume),[100,100,0,0,65,125,300]);

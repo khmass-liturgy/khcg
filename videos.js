@@ -1,6 +1,6 @@
 import { VideoDrive } from './video-drive.js?v=20261226-1';
 import { OneDriveFolder, videoLink, readLinks, readLinkFile, matchingPost, clipDetails,videoFile } from './video-folder.js?v=20261226-4';
-import { seconds,stamp,renderClip,tempFile,safeName,framing } from './video-editor.js?v=20261226-7';
+import { seconds,stamp,renderClip,tempFile,safeName,framing,CAPTION_SECONDS,showCaption } from './video-editor.js?v=20261226-8';
 import { reverbLevel, clipVolume, guitarPreview } from './video-reverb.js?v=20261226-7';
 
 const categories=['월례발표회','송년연주회','뮤직캠프','기타 연주회','연습·수업','기타'];
@@ -129,7 +129,7 @@ const markup = `
         <label>공연명<input id="vTitle" maxlength="90" placeholder="예) 제3회 송년연주회"></label>
         <label>영상 분류<select id="vCategory">${categoryOptions}</select></label>
         <label>공연 날짜<input type="date" id="vDate"></label>
-        <label>영상 캡션<select id="vAlways"><option value="no">첫 7초에 연주자와 곡명</option><option value="yes">구간 내내 연주자와 곡명</option></select></label>
+        <label>영상 캡션<select id="vAlways"><option value="no">첫 ${CAPTION_SECONDS}초에 연주자와 곡명</option><option value="yes">구간 내내 연주자와 곡명</option></select></label>
         <div class="v-pair v-caption-inputs">
           <label>연주자<input id="vName" maxlength="60" placeholder="이름 또는 합주팀"></label>
           <label>곡명<input id="vSong" maxlength="130" placeholder="곡명 · 작곡자"></label>
@@ -823,7 +823,7 @@ export function mount(root,app){
   function updateCaption(){
     const cap=$('Caption');
     const c=preview||{performer:$('Name').value,song:$('Song').value};
-    cap.hidden=!(c.performer||c.song)||(preview && !preview.always && player.currentTime-preview.start>=7);
+    cap.hidden=!(c.performer||c.song)||(preview && !showCaption(preview,player.currentTime-preview.start));
     positionControls();
     cap.firstChild.textContent=c.performer;cap.lastChild.textContent=c.song;
   }

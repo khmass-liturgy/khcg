@@ -53,6 +53,11 @@ export function framing({zoom=1,x=0,y=0}={}){
   return {zoom,x:offset(x),y:offset(y)};
 }
 
+export const CAPTION_SECONDS=20;
+export function showCaption(clip,elapsed){
+  return clip.always || elapsed<CAPTION_SECONDS;
+}
+
 function captionPainter(clip,width,height){
   const canvas=document.createElement('canvas');
   canvas.width=width;
@@ -70,7 +75,7 @@ function captionPainter(clip,width,height){
       ctx.fillRect(0,0,width,height);
     }
     sample.draw(ctx,dx,dy,width*zoom,height*zoom);
-    if(clip.always || sample.timestamp-first<7){
+    if(showCaption(clip,sample.timestamp-first)){
       const y=height-118*unit;
       ctx.fillStyle='rgba(19, 20, 17, .80)';
       ctx.fillRect(left,y,width-2*left,118*unit);
