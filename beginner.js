@@ -58,6 +58,29 @@
       [3,9,"2PisvbaHV6w","3:56","사장조 왈츠 · 포지션 이동","이동 전 마지막 음과 이동 후 첫 음을 한 쌍으로 묶어 반복하세요."]
     ]]
   ];
+  // YouTube description links by video ID. Each entry holds title, Drive ID and public download status.
+  const scores={
+    "qjokJEQ6Rts": [["봄소식 2중주","1qhUEw41wS5PhfIGFBNAUUj8WY0lHo2Wd",true],["봄소식 2중주 · 큰 음표","1dvzQQXwKsfxm8wAWwGZ0Z0QtZm3o_1QT",false]],
+    "qkZdlA0ibKI": [["오른손 연습","1m17lsWEgDd-5qVbr3KTWRSL2n2Gq5wmW",false]],
+    "DpQVBNuY2oQ": [["봄소식 2중주","1uI5xOLxd5GA_1fTUyBiFx9geRdA_ZiWg",true]],
+    "-3RxZRI0DoM": [["카룰리 왈츠","1H5ySYw4ZYOx1hc5beJvhbvcTMMCrULm9",true]],
+    "QOxRUOVrl58": [["카룰리 왈츠","1H5ySYw4ZYOx1hc5beJvhbvcTMMCrULm9",true]],
+    "WM-GxG4ioqA": [["Long Long Ago · 선율","1yHDa0X3gCGS0EYpebfODkDEdChVG0t9-",true],["Long Long Ago · 전체","1078JHkG2N3dnGbQ6Ik0Np4VGyw9ZmBVo",true]],
+    "zg-piBPyZnE": [["나비야 · 선율과 개방현","1Nx7pNucrrLPyXL_610KXTffaFZ_FurlK",true],["나비야 · 선율과 저음","1TaONkFH3oKC7mNqLkYpvf6g2kgFeMS9Z",true]],
+    "7nkeP9fC9jY": [["코스트 연습곡 · 6도 음정","1KOq4i5E9oosMj4MhurI5itW7VfRoULTE",true]],
+    "Hu2Hfut8clg": [["카노 연습곡","1bLAZGd8wdY3pt8phl4Xy__HJFNpakkzk",true]],
+    "7of1fKIg__A": [["그린슬리브스 · 선율","1tRLxnMlc54L3Vpak8QN-_w2fn-n9APG7",true],["그린슬리브스 · 전체","1USuRMT2ESTreLr-AcYMZsxmdmT2X3tml",true]],
+    "TiOt4BaXYZc": [["미뉴엣","1VpAFDRUpSN4BZhSvM4c-thMVjKuvqyoW",true]],
+    "IbFmCrnClUU": [["화음과 아르페지오","16L5PxYBLUP7pS_gH17L1YCLFggpgocSq",true]],
+    "3T7ywV8nZnE": [["안단테","1Mbuj6XjCsEw0OVo1FJWRZYVpaIKl5cfE",true]],
+    "KMYrC9j8nfE": [["왼손 화음 연습","1rjQi3NT4ep98sGP1s7LKRvRZ_k_S4gru",true],["소르의 안단테","1eZcUacq9-LYeuIuICq-jZUhRYxpgLJQV",true]],
+    "WSPfWD10upY": [["음계와 화음","1JzUirSXnzREx6TgHFM8BH2uy9y84dMjM",true]],
+    "fGk5dLO_R2w": [["메르츠의 로망스","1Jj3m-VrdNC2jqYaDBtByRx0bQTWv-_Vj",true]],
+    "c_RY3wrazgY": [["소르의 안단테","1osBsr5VGTwa8OudRFxN2J7XPqPzPTJ6p",true]],
+    "2NeM9n6lRD0": [["세하 연습 · 왈츠","1gg29vzzoxkJM5k7cs2HDaqK0c6tq0nu0",true],["세하 기초 연습","1Gk1UqTUg0xSTamocEAK3OP6_jBIX4SEv",true]],
+    "Q-73D_3JuEc": [["포지션 이동 연습","1-mwtrNGV-LwkyUHHLxmtr4JAkiVsvApQ",true]],
+    "2PisvbaHV6w": [["사장조 왈츠","1tEHTbiCM3AGpjI7HV7Ep9LtEz-WMJkf1",true]]
+  };
   const root=document.getElementById('beginner');
   const find=id=>root.querySelector('#'+id);
   function add(parent,tag,text,cls){
@@ -74,7 +97,20 @@
     el.rel='noopener noreferrer';
     return el;
   }
-  const courseSelect=find('beginnerCourse'),search=find('beginnerSearch');
+  const courseSelect=find('beginnerCourse'),search=find('beginnerSearch'),onlyScores=find('beginnerScores');
+  function scoreLink(row,[title,id,available]){
+    const box=add(row,'div',null,'beginner-score');
+    add(box,'b',title);
+    const view=link(box,available?'악보 보기':'원본 링크 ↗','https://drive.google.com/file/d/'+id+'/view?usp=share_link');
+    view.setAttribute('aria-label',title+' '+view.textContent);
+    if(available){
+      const download=link(box,'↓ 악보 다운로드','https://drive.google.com/uc?export=download&id='+id);
+      download.className='score-download';
+      download.setAttribute('aria-label',title+' PDF 악보 다운로드');
+    }else{
+      add(box,'small','Google 로그인 필요 · 접근 권한 미확인');
+    }
+  }
   for(const i of [1,0,2,3]){
     const [name,id,short]=courses[i];
     courseSelect.add(new Option(name,i));
@@ -95,10 +131,14 @@
       const row=add(list,'li');
       const label=course===1?short:short+' · '+(course===2?pos+9:pos)+'회';
       const video=link(row,name,'https://www.youtube.com/watch?v='+id+'&list='+playlist+'&index='+pos);
+      video.className='beginner-video';
       video.setAttribute('aria-label',name+' 유튜브에서 열기');
       add(row,'span',label+' · '+duration);
       add(row,'p',tip);
-      return {row,course:String(course),text:normalize([title,full,short,name,tip].join(' '))};
+      const files=scores[id]||[];
+      files.forEach(file=>scoreLink(row,file));
+      return {row,course:String(course),downloadable:files.some(file=>file[2]),
+        text:normalize([title,full,short,name,tip,...files.map(file=>file[0])].join(' '))};
     });
     group.open=i===0;
     count.textContent=rows.length+'강';
@@ -110,17 +150,17 @@
     groups.forEach(({group,rows,count},i)=>{
       let hits=0;
       for(const r of rows){
-        r.row.hidden=!!((course&&r.course!==course)||(query&&!r.text.includes(query)));
+        r.row.hidden=!!((course&&r.course!==course)||(query&&!r.text.includes(query))||(onlyScores.checked&&!r.downloadable));
         if(!r.row.hidden)hits++;
       }
       group.hidden=!hits;
-      group.open=query||course?hits>0:i===0;
+      group.open=query||course||onlyScores.checked?hits>0:i===0;
       count.textContent=hits+'강';
       total+=hits;
     });
     find('beginnerResult').textContent=total?'총 '+total+'강':'일치하는 강좌가 없습니다. 검색어나 과정을 바꿔 보세요.';
   }
-  search.oninput=courseSelect.onchange=filter;
-  find('beginnerReset').onclick=()=>{search.value='';courseSelect.value='';filter();};
+  search.oninput=courseSelect.onchange=onlyScores.onchange=filter;
+  find('beginnerReset').onclick=()=>{search.value='';courseSelect.value='';onlyScores.checked=false;filter();};
   filter();
 })();

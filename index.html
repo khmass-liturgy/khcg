@@ -466,7 +466,13 @@
   #beginner ol{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:10px;padding:0;margin:0 0 14px}
   #beginner li{background:var(--bg);padding:12px 14px;border-radius:10px;overflow-wrap:anywhere}
   #beginner li a{display:block;font-weight:700;color:var(--wood-dark);font-size:15px}
-  #beginner li a::before{content:"▶";color:var(--wood);font-size:11px;margin-right:6px}
+  #beginner li .beginner-video::before{content:"▶";color:var(--wood);font-size:11px;margin-right:6px}
+  #beginner .beginner-score{display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap;margin-top:10px;border-top:1px solid var(--paper-line);padding-top:9px}
+  #beginner .beginner-score b{font-size:13px;width:100%;color:var(--wood-dark)}
+  #beginner .beginner-score a{font-size:13px;padding:8px 4px}
+  #beginner .beginner-score a.score-download{background:var(--status-done);color:#fff;border-radius:8px;padding:8px 10px;text-decoration:none}
+  #beginner .beginner-score small{color:var(--ink-soft);font-size:12px}
+  #beginner .intro-check{padding:0 0 6px}
   #beginner li p{font-size:13.5px;line-height:1.6;margin:6px 0 0;color:var(--ink);word-break:keep-all}
   #beginner li p::before{content:"연습 팁";color:var(--status-done);font-weight:700;font-size:12px;margin-right:6px}
   @media(max-width:570px){.beginner-tools input{flex-basis:100%}#beginnerSources a{flex:1 0 44%;text-align:center}}
@@ -880,11 +886,12 @@
         <select id="beginnerCourse" aria-label="초급강좌 과정 선택"><option value="">전체 과정</option></select>
         <button class="btn-text" type="button" id="beginnerReset">초기화</button>
       </div>
+      <label class="intro-check"><input type="checkbox" id="beginnerScores">악보 다운로드 가능한 강좌만 보기</label>
       <p id="beginnerResult" role="status"></p>
       <div id="beginnerTopics"></div>
       <p class="intro-note">강의 제목을 누르면 유튜브에서 열립니다. 연습 팁은 강의 제목과 과정 소개를 바탕으로 기타반에서 연습할 때 참고하도록 작성했습니다.</p>
     </div>
-    <script src="beginner.js?v=20261227-1" defer></script>
+    <script src="beginner.js?v=20261227-2" defer></script>
     <h2>10강 독학 과정</h2>
 
     <div class="intro-box">
@@ -973,7 +980,7 @@
 </div>
 
 <footer class="app-footer">
-  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.27-1</span>
+  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.27-2</span>
 </footer>
 
 <!-- ===================== 악보 모달 ===================== -->
