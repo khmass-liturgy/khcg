@@ -1,6 +1,7 @@
 import { VideoDrive } from './video-drive.js?v=20261226-1';
 import { OneDriveFolder, videoLink, readLinks, readLinkFile, matchingPost, clipDetails,videoFile } from './video-folder.js?v=20261226-4';
-import { seconds,stamp,renderClip,tempFile,safeName,framing } from './video-editor.js?v=20261226-5';
+import { seconds,stamp,renderClip,tempFile,safeName,framing } from './video-editor.js?v=20261226-6';
+import { reverbLevel, guitarPreview } from './video-reverb.js?v=20261226-6';
 
 const categories=['월례발표회','송년연주회','뮤직캠프','기타 연주회','연습·수업','기타'];
 const categoryOptions='<option value="">공연명으로 자동 분류</option>'+categories.map(name=>'<option>'+name+'</option>').join('');
@@ -75,7 +76,7 @@ const markup = `
     <details class="v-note"><summary>잘라서 올리는 방법과 예상 용량</summary>
       <ol>
         <li>원본을 열고 시작과 끝에서 각각 버튼을 누르세요. 시각을 직접 입력해도 됩니다.</li>
-        <li>월례발표회와 발표 순서를 선택하거나 공연명, 연주자, 곡명을 적고 구간을 추가하세요. 다음 연주도 반복합니다.</li>
+        <li>행사를 선택하거나 공연명과 날짜를 입력하세요. 연주자와 곡명을 적고 리버브를 미리 들어 본 뒤 구간을 추가하세요.</li>
         <li>구간을 미리 보고 개별 또는 전체 저장을 누르세요. 1시간 기준 720p 약 1.2 GB, 1080p 약 2.3 GB입니다. 실제 크기는 영상에 따라 달라집니다.</li>
         <li>OneDrive는 PC 연결 프로그램으로 링크를 등록하거나 직접 입력할 수 있습니다. Google Drive는 승인 단원에게 바로 게시합니다. 작업 중에는 탭을 닫지 마세요.</li>
       </ol>
@@ -100,6 +101,14 @@ const markup = `
           <button class="btn-text" id="vResetFrame">원래대로</button>
         </div>
         <p class="v-note" id="vFrameHint">배율을 바꾼 뒤 화면을 끌어 위치를 맞추세요. 구간마다 따로 저장됩니다.</p>
+        <div class="v-frame-tools">
+          <label for="vReverb">기타 리버브</label>
+          <input type="range" id="vReverb" min="0" max="40" step="1" value="15">
+          <output id="vMix" for="vReverb">15%</output>
+          <button id="vDry" class="btn-text">끄기</button>
+        </div>
+        <p class="v-note" id="vSoundHint">재생하면서 잔향을 조절하세요. 0%는 원음입니다.</p>
+        <p class="v-note" id="vSoundWarning" role="status" hidden>이 브라우저에서는 원음만 들립니다. 저장할 때 리버브가 적용됩니다.</p>
         <div class="v-line v-between"><output id="vClock">00:00:00</output><button id="vPreview" class="btn-secondary">구간 미리보기</button></div>
         <div class="v-timeline"><div></div></div>
         <div class="v-pair">
@@ -110,7 +119,6 @@ const markup = `
       </div>
       <div class="v-fields">
         <label>행사<select id="vRecital"><option value="">기타 연주회 · 직접 입력</option></select></label>
-        <label>발표 순서<select id="vOrder"><option value="">직접 입력</option></select></label>
         <label>공연명<input id="vTitle" maxlength="90" placeholder="예) 제3회 송년연주회"></label>
         <label>영상 분류<select id="vCategory">${categoryOptions}</select></label>
         <label>공연 날짜<input type="date" id="vDate"></label>
@@ -195,6 +203,24 @@ export function mount(root,app){
   let downloadMode=!picker, disposed=false, syncing=false, linkFile, manualName;
   const folderless=()=>!google() && downloadMode;
   const player=$('Player'), queue=[], urls=[];
+  const sound=guitarPreview(player,show=>{$('SoundWarning').hidden=!show;});
+  let mix=15,lastMix=15;
+  function displayMix(value,reset=false){
+    const level=reverbLevel(value);
+    $('Reverb').value=level;
+    $('Reverb').setAttribute('aria-valuetext',level+'%');
+    $('Mix').textContent=level+'%';
+    $('Dry').textContent=level?'끄기':'켜기';
+    sound.update(level,reset);
+  }
+  function changeMix(value,reset=false){
+    mix=reverbLevel(value);
+    if(mix)lastMix=mix;
+    displayMix(mix,reset);
+    if(!player.paused)sound.start();
+  }
+  $('Reverb').oninput=()=>changeMix(Number($('Reverb').value));
+  $('Dry').onclick=()=>changeMix(Number($('Reverb').value)?0:lastMix);
   let source, sourceUrl, sourceTemp, preview, editing=-1, busy, editId, connectedFiles=[];
   let watching=new URL(location.href).searchParams.get('video');
   const status=(message,error=false)=>{
@@ -642,27 +668,12 @@ export function mount(root,app){
     for(const r of app.recitals().sort((a,b)=>b.date.localeCompare(a.date)))
       $('Recital').add(new Option(r.title+' · '+r.date,r.id));
     $('Recital').value=old;
-    orders();
-  }
-  function orders(select=false){
-    const prior=$('Order').value;
-    const recital=app.recitals().find(r=>r.id===$('Recital').value);
-    $('Order').length=1;
-    if(!recital)return;
-    if(select){$('Title').value=recital.title;$('Date').value=recital.date;}
-    recital.performances.forEach((p,i)=>$('Order').add(new Option((i+1)+'. '+p.presenter+' · '+p.piece,i)));
-    if(!select)$('Order').value=prior;
   }
   $('Recital').onchange=()=>{
     $('Category').value='';
-    orders(true);
-    if(!$('Recital').value){$('Title').value='';$('Date').value=app.today();}
-    $('Name').value=$('Song').value='';updateCaption();
-  };
-  $('Order').onchange=()=>{
     const r=app.recitals().find(r=>r.id===$('Recital').value);
-    const part=r?.performances[$('Order').value];
-    $('Name').value=part?.presenter||'';$('Song').value=part?.piece||'';updateCaption();
+    $('Title').value=r?.title||'';
+    $('Date').value=r?.date||app.today();
   };
   $('Date').value=app.today();
   function mayReplace(){return !queue.length || confirm('다른 원본을 열까요? 같은 탭에서 기존 원본을 다시 선택하면 추가한 구간을 불러올 수 있습니다.');}
@@ -732,7 +743,7 @@ export function mount(root,app){
   }
   function setFrame(next){
     if(busy)return;
-    if(preview){preview=null;updateCaption();}
+    if(preview)endPreview();
     frame=framing(next);
     paintFrame(frame);
   }
@@ -744,7 +755,10 @@ export function mount(root,app){
   $('Larger').onclick=()=>zoomTo((Number($('Zoom').value)+10)/100);
   $('Zoom').oninput=()=>zoomTo(Number($('Zoom').value)/100);
   $('ResetFrame').onclick=()=>setFrame({});
-  $('Play').onclick=()=>player.paused?player.play().catch(report):player.pause();
+  $('Play').onclick=()=>{
+    if(player.paused){sound.start();player.play().catch(report);}
+    else player.pause();
+  };
   $('Seek').oninput=()=>{player.currentTime=Number($('Seek').value);};
   $('Mute').onclick=()=>{player.muted=!player.muted;};
   player.onvolumechange=()=>{$('Mute').textContent=player.muted?'소리 켜기':'음소거';};
@@ -783,6 +797,7 @@ export function mount(root,app){
   };
   function endPreview(){
     preview=null;paintFrame(frame);updateCaption();
+    displayMix(mix);
   }
   function updateCaption(){
     const cap=$('Caption');
@@ -800,10 +815,11 @@ export function mount(root,app){
   }
   function newCut(start){
     editing=-1;preview=null;
+    changeMix(15,true);
     frame=framing();paintFrame(frame);
     $('Add').textContent='＋ 구간 추가';$('CancelEdit').hidden=true;
     $('Start').value=stamp(start);$('End').value=stamp(player.duration);
-    $('Order').value='';$('Name').value=$('Song').value='';
+    $('Name').value=$('Song').value='';
     updateCaption();selection();
   }
   $('Name').oninput=$('Song').oninput=endPreview;
@@ -819,13 +835,17 @@ export function mount(root,app){
   async function playCut(c){
     if(!c)return status('시작과 끝 시각을 원본 길이 안에서 선택해 주세요.',true);
     preview=c;player.currentTime=c.start;paintFrame(framing(c.frame));updateCaption();
+    displayMix(c.reverb,true);
     $('Stage').scrollIntoView({block:'nearest'});
-    try{await player.play();}catch(e){report(e);}
+    try{
+      await sound.start();
+      if(preview===c&&!disposed&&!$('Editor').hidden)await player.play();
+    }catch(e){report(e);}
   }
   function pick(){
     const span=selection();
     return span && {...span,title:$('Title').value.trim(),category:$('Category').value,date:$('Date').value,performer:$('Name').value.trim(),
-      song:$('Song').value.trim(),always:$('Always').value==='yes',frame:{...frame}};
+      song:$('Song').value.trim(),always:$('Always').value==='yes',frame:{...frame},reverb:mix};
   }
   $('Preview').onclick=()=>playCut(pick());
   $('CancelEdit').onclick=()=>newCut(queue.at(-1)?.end||0);
@@ -839,8 +859,9 @@ export function mount(root,app){
   };
   function editCut(i){
     const c=queue[i];editing=i;preview=null;player.pause();player.currentTime=c.start;
+    changeMix(c.reverb,true);
     frame=framing(c.frame);paintFrame(frame);
-    $('Title').value=c.title;$('Date').value=c.date;$('Order').value='';
+    $('Title').value=c.title;$('Date').value=c.date;
     $('Category').value=c.category||'';
     $('Name').value=c.performer;$('Song').value=c.song;
     $('Start').value=stamp(c.start);$('End').value=stamp(c.end);
@@ -861,7 +882,8 @@ export function mount(root,app){
       if(!folderless())tools.push(button(google()?'게시':'폴더에 저장',()=>run([c]),'btn-secondary'));
       if(c.saved?.one)tools.push(button('링크 등록',()=>openLink(c,null,null,c.saved.one)));
       const zoom=framing(c.frame).zoom;
-      const label=[stamp(c.start)+' – '+stamp(c.end),zoom!==1?Math.round(zoom*100)+'%':'',c.saved?.one,c.saved?.google].filter(Boolean).join(' · ');
+      const label=[stamp(c.start)+' – '+stamp(c.end),zoom!==1?Math.round(zoom*100)+'%':'',
+        reverbLevel(c.reverb)?'리버브 '+reverbLevel(c.reverb)+'%':'원음',c.saved?.one,c.saved?.google].filter(Boolean).join(' · ');
       $('Cuts').append(item((i+1)+'. '+c.performer+' · '+c.song,label,...tools));
     });
     $('Estimate').textContent='총 '+stamp(duration)+' · 예상 '+bytes(duration*($('Quality').value==='720'?2660000:5160000)/8)+' · 페이지를 닫기 전에 저장하세요.';
@@ -944,7 +966,7 @@ export function mount(root,app){
   }
   function dispose(){
     disposed=true;clearInterval(timer);
-    busy?.abort();drive.disconnect();pause();release();
+    busy?.abort();drive.disconnect();pause();release();sound.close();
     for(const f of urls){URL.revokeObjectURL(f.url);f.remove();}
     window.removeEventListener('beforeunload',beforeLeave);
     window.removeEventListener('pagehide',pageHidden);

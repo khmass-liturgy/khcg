@@ -5,6 +5,28 @@ import { seconds, stamp, safeName, framing } from './video-editor.js';
 import { videoLink, readLinks, readLinkFile, matchingPost,clipDetails,eventFolder } from './video-folder.js';
 import { VideoDrive, sendChunks } from './video-drive.js';
 import { videoCategory } from './videos.js';
+import { guitarRoom, reverbLevel } from './video-reverb.js';
+
+test('guitar room preserves the attack, fades, and carries state across encoder blocks',()=>{
+  assert.deepEqual([undefined,NaN,-4,0,15,99].map(reverbLevel),[0,0,0,0,15,40]);
+  const rate=48000;
+  const signal=new Float32Array(rate*2);
+  signal[0]=.7;
+  const wet=signal.slice();
+  guitarRoom(rate,0)(wet,wet,15);
+  assert(wet[0]>.65);
+  assert(wet.subarray(1,rate*.018).every(v=>v===0));
+  const peak=s=>s.reduce((m,x)=>Math.max(m,Math.abs(x)),0);
+  assert(peak(wet.subarray(rate*.04,rate*.3))>.005);
+  assert(peak(wet.subarray(rate*1.8))<.0001);
+  const process=guitarRoom(rate,0);
+  const out=new Float32Array(signal.length);
+  for(let i=0;i<signal.length;i+=128)process(signal.subarray(i,i+128),out.subarray(i,i+128),15);
+  assert.deepEqual(out,wet);
+  const silence=new Float32Array(4096);
+  guitarRoom(rate,0)(silence,silence,40);
+  assert.equal(peak(silence),0);
+});
 
 test('existing performances follow their title, explicit category takes priority',()=>{
   for(const [title,category] of [['12회 월례 발표회','월례발표회'],['제3회 송년연주회','송년연주회'],

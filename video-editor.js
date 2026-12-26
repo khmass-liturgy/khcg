@@ -1,4 +1,21 @@
 // Disk-backed clip renderer. Only a single output is staged at a time.
+import { guitarRoom, reverbLevel } from './video-reverb.js?v=20261226-6';
+
+function audioEffect(m,level){
+  const rooms=[];
+  return sample=>{
+    const {sampleRate,numberOfChannels,numberOfFrames,timestamp}=sample;
+    const data=new Float32Array(numberOfChannels*numberOfFrames);
+    for(let ch=0;ch<numberOfChannels;ch++){
+      const plane=data.subarray(ch*numberOfFrames,(ch+1)*numberOfFrames);
+      sample.copyTo(plane,{format:'f32-planar',planeIndex:ch});
+      const mix=rooms[ch]??=guitarRoom(sampleRate,ch);
+      mix(plane,plane,level);
+    }
+    return new m.AudioSample({format:'f32-planar',data,sampleRate,numberOfChannels,timestamp});
+  };
+}
+
 export function seconds(text){
   const value=String(text).trim();
   if(!/^(?:\d+:){0,2}\d+(?:\.\d{1,3})?$/.test(value)) return NaN;
@@ -94,11 +111,13 @@ export async function renderClip(source,clip,quality,progress,signal){
       format:mp4?new m.Mp4OutputFormat({fastStart:false}):new m.WebMOutputFormat(),
       target:new m.StreamTarget(stream,{chunked:true, chunkSize:4*1024*1024})
     });
+    const level=reverbLevel(clip.reverb);
     conversion=await m.Conversion.init({
       input,output,tracks:'primary',tags:{},trim:{start:clip.start,end:clip.end},
       video:{width,height,fit:'contain',codec:mp4?'avc':'vp9',bitrate,
         process:captionPainter(clip,width,height),forceTranscode:true},
-      audio:{codec:mp4?'aac':'opus',bitrate:160000,sampleRate:48000,numberOfChannels:2,forceTranscode:true}
+      audio:{codec:mp4?'aac':'opus',bitrate:160000,sampleRate:48000,numberOfChannels:2,forceTranscode:true,
+        process:audio&&level?audioEffect(m,level):undefined}
     });
     if(!conversion.isValid || !conversion.utilizedTracks.includes(video) ||
       (audio && !conversion.utilizedTracks.includes(audio)))

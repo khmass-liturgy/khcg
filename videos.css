@@ -39,8 +39,8 @@
 #videoWorkspace .v-frame-tools{display:flex;align-items:center;gap:8px;margin-top:8px}
 #videoWorkspace .v-frame-tools button{flex:none;min-height:36px;padding:6px 9px}
 #videoWorkspace .v-frame-tools input[type=range]{flex:1;min-width:0;width:auto;padding:0;height:32px;border:0;accent-color:var(--wood);cursor:pointer;background:transparent}
-#videoWorkspace #vScale{min-width:4ch;text-align:right;color:var(--wood-dark);font-variant-numeric:tabular-nums;font-weight:600}
-#videoWorkspace #vFrameHint{margin:4px 0 10px}
+#videoWorkspace :is(#vScale,#vMix){min-width:4ch;text-align:right;color:var(--wood-dark);font-variant-numeric:tabular-nums;font-weight:600}
+#videoWorkspace :is(#vFrameHint,#vSoundHint){margin:4px 0 10px}
 #videoWorkspace #vCaption{pointer-events:none;position:absolute;left:5%;right:5%;bottom:20%;display:grid;gap:2px;padding:6px 12px;color:#fff;background:#151510cc;border-left:3px solid #efc57c;font-size:clamp(11px,1.3vw,16px)}
 #videoWorkspace #vCaption strong{color:#efc57c;font-size:1.2em}
 #videoWorkspace #vClock{font-variant-numeric:tabular-nums;font-weight:700;color:var(--wood)}
