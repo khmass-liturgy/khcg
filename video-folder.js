@@ -13,30 +13,78 @@ export function videoLink(url){
   return null;
 }
 
+export const videoFile=name=>/\.(mp4|webm|mov|m4v|mkv|avi|wmv|mts|m2ts)$/i.test(name);
+export function eventFolder(path){
+  return typeof path==='string'&&path.split('/').every(part=>part.trim()&&
+    !/[\\]|^[.~]|원본|비공개|백업|(?:^|[\s_.-])(?:originals?|private|backups?|raw)(?:$|[\s_.-])/i.test(part));
+}
+// Keep old pending entries in 편집본 working while distinguishing identical names in other folders.
+const clipPath=(folder,name)=>folder==='편집본'?name:folder+'/'+name;
+export function clipDetails(path){
+  const parts=path.split('/');
+  const base=parts.pop().replace(/\.[^.]+$/,'').replace(/^[a-f0-9-]{8,16} /i,'');
+  const event=parts.reverse().find(part=>/^\d{8}[-_ ]/.test(part));
+  const folder=event||parts.find(part=>part!=='편집본'&&!/^\d{4}년?$/.test(part));
+  const data={};
+  if(folder)data.title=folder.replace(/^\d{8}[-_ ]+/,'').trim().slice(0,90);
+  const stamp=event?.slice(0,8)||base.match(/^\d{4}-\d\d-\d\d /)?.[0].trim().replaceAll('-','');
+  if(stamp){
+    const date=stamp.slice(0,4)+'-'+stamp.slice(4,6)+'-'+stamp.slice(6);
+    if(Number.isFinite(Date.parse(date))&&new Date(date).toISOString().startsWith(date))data.date=date;
+  }
+  const fields=base.replace(/^\d{4}-\d\d-\d\d\s+/,'').split(' - ');
+  if(fields.length>1){data.performer=fields.shift().trim();data.song=fields.join(' - ').trim();}
+  return data;
+}
+
 export class OneDriveFolder {
+  folder='편집본';
+  async folders(){
+    const found=['편집본'];
+    // Only walk the dedicated root, never an unrelated folder selected by mistake.
+    if(this.root.name!=='교하성당 클래식기타반 연주영상')return found;
+    async function walk(dir,prefix=''){
+      for await(const [name,handle] of dir.entries()){
+        if(handle.kind!=='directory'||!eventFolder(name))continue;
+        const path=prefix+name;
+        if(path!=='편집본')found.push(path);
+        await walk(handle,path+'/');
+      }
+    }
+    await walk(this.root);
+    return found;
+  }
+  async directory(folder,create=false){
+    if(folder!=='원본'&&!eventFolder(folder))throw Error('저장 폴더를 확인하세요.');
+    let dir=this.root;
+    for(const part of folder.split('/'))dir=await dir.getDirectoryHandle(part,{create});
+    return dir;
+  }
   async connect(){
     if(!window.showDirectoryPicker) throw Error('PC Chrome 또는 Edge에서 OneDrive 폴더를 선택해 주세요. 다른 환경에서는 편집본을 내려받아 올린 뒤 링크를 등록할 수 있습니다.');
     const dir=await window.showDirectoryPicker({mode:'readwrite',id:'khcg-onedrive'});
     if(['원본','편집본'].includes(dir.name)) throw Error('원본과 편집본을 함께 담은 상위 폴더를 선택하세요.');
     this.root=dir;
+    this.folder='편집본';
   }
   async files(){
     const files=[];
-    for(const folder of ['원본','편집본']){
+    for(const folder of ['원본',this.folder]){
       let dir;
-      try{dir=await this.root.getDirectoryHandle(folder);}
+      try{dir=await this.directory(folder);}
       catch(e){if(e.name==='NotFoundError')continue;throw e;}
       for await(const [name,handle] of dir.entries()){
-        if(handle.kind!=='file') continue;
+        if(handle.kind!=='file'||!videoFile(name)) continue;
         const file=await handle.getFile();
-        files.push({name,size:file.size,handle,original:folder==='원본'});
+        files.push({name:folder==='원본'?name:clipPath(folder,name),size:file.size,handle,original:folder==='원본'});
       }
     }
     return files;
   }
   async write(file,original,progress,signal){
     if(!this.root) throw Error('먼저 OneDrive에서 공유되지 않은 전용 폴더를 선택해 주세요.');
-    const dir=await this.root.getDirectoryHandle(original?'원본':'편집본',{create:true});
+    const folder=original?'원본':this.folder;
+    const dir=await this.directory(folder,original||folder==='편집본');
     // Avoid overwriting even when two players have the same name and program.
     const name=crypto.randomUUID().slice(0,16)+' '+safeName(file.name.replace(/\.[^.]+$/,''))+
       (file.name.match(/\.[a-z0-9]{1,8}$/i)?.[0]||'');
@@ -50,7 +98,7 @@ export class OneDriveFolder {
       }});
       await file.stream().pipeThrough(counter).pipeTo(await handle.createWritable(),{signal});
       if((await handle.getFile()).size!==file.size) throw Error('편집본 크기가 일치하지 않습니다.');
-      return name;
+      return original?name:clipPath(folder,name);
     }catch(e){
       await dir.removeEntry(name).catch(()=>{});
       throw e;
@@ -69,18 +117,26 @@ export async function readLinks(root,now=Date.now()){
 export async function readLinkFile(file,now=Date.now()){
   if(file.size>8*1024*1024)throw Error('OneDrive 연결 정보를 확인해 주세요.');
   const index=JSON.parse(await file.text());
-  if(index?.version!==1 || !Array.isArray(index.files) || !Number.isFinite(index.checkedAt) ||
+  if(![1,2].includes(index?.version) || !Array.isArray(index.files) || !Number.isFinite(index.checkedAt) ||
      Math.abs(now-index.checkedAt)>7*60*1000)return {state:'offline'};
-  if(index.state!=='ready')return {state:index.state==='private'?'private':'review'};
+  const folders=new Map();
+  if(index.version===2)for(const f of index.folders||[]){
+    if(eventFolder(f?.path))folders.set(f.path,f.state);
+  }
+  if(index.state!=='ready')return {state:index.state==='private'?'private':'review',folders};
   const links=new Map();
   for(const item of index.files){
+    const folder=index.version===1?'편집본':item?.folder;
+    if(index.version===2&&folders.get(folder)!=='ready')continue;
+    if(typeof item?.name!=='string'||/[/\\]/.test(item.name)||!videoFile(item.name))continue;
     const ref=videoLink(item.url);
     if(ref?.provider!=='OneDrive' || typeof item.id!=='string' || !/^[A-Za-z0-9!_-]{1,200}$/.test(item.id) ||
        !Number.isSafeInteger(item.size) || item.size<=0 || typeof item.name!=='string')continue;
     if([...new URL(item.url).searchParams.keys()].some(k=>/^(authkey|access_token|tempauth|sig)$/i.test(k)))continue;
-    links.set(item.name,{...item,url:ref.url});
+    const name=clipPath(folder,item.name);
+    links.set(name,{...item,folder,name,url:ref.url});
   }
-  return {state:'ready',links,checkedAt:index.checkedAt};
+  return {state:'ready',links,folders,checkedAt:index.checkedAt};
 }
 
 export function matchingPost(index,request){

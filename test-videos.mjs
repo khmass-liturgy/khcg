@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { seconds, stamp, safeName } from './video-editor.js';
-import { videoLink, readLinks, matchingPost } from './video-folder.js';
+import { videoLink, readLinks, readLinkFile, matchingPost,clipDetails,eventFolder } from './video-folder.js';
 import { VideoDrive, sendChunks } from './video-drive.js';
 import { videoCategory } from './videos.js';
 
@@ -47,6 +47,21 @@ test('OneDrive imports only a requested clip from a fresh, view-only index',asyn
   for(const patch of [{id:undefined},{id:'x/y'},{url:entry.url+'&authkey=private'},
     {url:'https://fake.example/video'},{url:'https://drive.google.com/file/d/x/view'}])
     assert.equal(matchingPost(await read({files:[{...entry,...patch}]}),request),null);
+});
+
+test('same filenames in separate OneDrive events, blocked folders and inferred concert details',async()=>{
+  const folder='2026/20261022-제30회 월례발표회',name='2026-10-22 연주자 - 곡명 - 작곡가.mp4';
+  const file={name,size:54,id:'A',url:'https://onedrive.live.com/?id=A'};
+  const folders=[{path:folder,state:'ready'},{path:'편집본',state:'ready'},{path:'외부',state:'review'},{path:'원본',state:'ready'}];
+  const files=folders.map(({path},i)=>({...file,folder:path,id:'id'+i}));
+  const index=await readLinkFile(new Blob([JSON.stringify({version:2,checkedAt:Date.now(),state:'ready',folders,files})]));
+  assert.equal(index.links.size,2);
+  const path=folder+'/'+name, data=clipDetails(path);
+  assert.deepEqual(data,{title:'제30회 월례발표회',date:'2026-10-22',performer:'연주자',song:'곡명 - 작곡가'});
+  assert.equal(matchingPost(index,{...data,name:path,size:54}).data.oneDriveId,'id0');
+  assert.equal(matchingPost(index,{...data,name,size:54}).data.oneDriveId,'id1');
+  assert.equal(matchingPost(index,{...data,name:'다른 폴더/'+name,size:54}),null);
+  for(const path of ['원본','연주회/원본 영상','..','비공개','2026/backup','백업','raw','x//y'])assert(!eventFolder(path));
 });
 
 test('uninterrupted folder permissions, removal before granting, no public or email invites',async()=>{
