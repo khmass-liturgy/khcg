@@ -27,6 +27,15 @@ export async function tempFile(){
   return {handle, remove:()=>dir.removeEntry(key).catch(()=>{})};
 }
 
+// Offsets are fractions of the output frame, independent of preview size or export quality.
+export function framing({zoom=1,x=0,y=0}={}){
+  const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+  zoom=Number.isFinite(zoom)?clamp(Math.round(zoom*100)/100,0.5,4):1;
+  const edge=Math.abs(zoom-1)/2;
+  const offset=n=>edge&&Number.isFinite(n)?clamp(n,-edge,edge):0;
+  return {zoom,x:offset(x),y:offset(y)};
+}
+
 function captionPainter(clip,width,height){
   const canvas=document.createElement('canvas');
   canvas.width=width;
@@ -34,10 +43,16 @@ function captionPainter(clip,width,height){
   const ctx=canvas.getContext('2d',{alpha:false});
   const unit=Math.min(width,height)/720;
   const left=36*unit;
+  const {zoom,x,y}=framing(clip.frame);
+  const dx=width*((1-zoom)/2+x),dy=height*((1-zoom)/2+y);
   let first;
   return sample=>{
     first ??= sample.timestamp;
-    sample.draw(ctx,0,0,width,height);
+    if(zoom<1){
+      ctx.fillStyle='#000';
+      ctx.fillRect(0,0,width,height);
+    }
+    sample.draw(ctx,dx,dy,width*zoom,height*zoom);
     if(clip.always || sample.timestamp-first<7){
       const y=height-158*unit;
       ctx.fillStyle='rgba(19, 20, 17, .80)';

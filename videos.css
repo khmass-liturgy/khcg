@@ -27,6 +27,20 @@
 #videoWorkspace .v-work{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:20px}
 #videoWorkspace .v-stage{position:relative;overflow:hidden;border-radius:12px;background:#1b1815;margin-bottom:10px;scroll-margin:65px}
 #videoWorkspace video,#videoWorkspace iframe{display:block;width:100%;max-height:56vh;aspect-ratio:16/9;background:#171513;border:0;border-radius:10px}
+#videoWorkspace #vStage{width:100%;margin-inline:auto;background:#000;isolation:isolate}
+#videoWorkspace #vPlayer{position:absolute;inset:0;height:100%;max-height:none;aspect-ratio:auto;border-radius:0;object-fit:fill}
+#videoWorkspace #vPan{position:absolute;inset:0;touch-action:none;cursor:grab;user-select:none}
+#videoWorkspace #vPan.moving{cursor:grabbing}
+#videoWorkspace #vPan:focus-visible{outline:3px solid var(--gold);outline-offset:-4px}
+#videoWorkspace #vPlayer[controls]+#vPan{bottom:min(35%,70px);cursor:auto}
+@media(pointer:fine){
+  #videoWorkspace #vPlayer[controls]+#vPan:not(.moving){pointer-events:none}
+}
+#videoWorkspace .v-frame-tools{display:flex;align-items:center;gap:8px;margin-top:8px}
+#videoWorkspace .v-frame-tools button{flex:none;min-height:36px;padding:6px 9px}
+#videoWorkspace .v-frame-tools input[type=range]{flex:1;min-width:0;width:auto;padding:0;height:32px;border:0;accent-color:var(--wood);cursor:pointer;background:transparent}
+#videoWorkspace #vScale{min-width:4ch;text-align:right;color:var(--wood-dark);font-variant-numeric:tabular-nums;font-weight:600}
+#videoWorkspace #vFrameHint{margin:4px 0 10px}
 #videoWorkspace #vCaption{pointer-events:none;position:absolute;left:5%;right:5%;bottom:20%;display:grid;gap:2px;padding:6px 12px;color:#fff;background:#151510cc;border-left:3px solid #efc57c;font-size:clamp(11px,1.3vw,16px)}
 #videoWorkspace #vCaption strong{color:#efc57c;font-size:1.2em}
 #videoWorkspace #vClock{font-variant-numeric:tabular-nums;font-weight:700;color:var(--wood)}

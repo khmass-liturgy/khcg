@@ -1,6 +1,6 @@
 import { VideoDrive } from './video-drive.js?v=20261226-1';
 import { OneDriveFolder, videoLink, readLinks, readLinkFile, matchingPost, clipDetails,videoFile } from './video-folder.js?v=20261226-4';
-import { seconds,stamp,renderClip,tempFile,safeName } from './video-editor.js?v=20261226-2';
+import { seconds,stamp,renderClip,tempFile,safeName,framing } from './video-editor.js?v=20261226-5';
 
 const categories=['월례발표회','송년연주회','뮤직캠프','기타 연주회','연습·수업','기타'];
 const categoryOptions='<option value="">공연명으로 자동 분류</option>'+categories.map(name=>'<option>'+name+'</option>').join('');
@@ -83,9 +83,23 @@ const markup = `
     </details>
     <div class="v-work" hidden>
       <div class="v-screen">
-        <div class="v-stage"><video id="vPlayer" controls playsinline preload="metadata"></video>
+        <div class="v-stage" id="vStage"><video id="vPlayer" controls playsinline preload="metadata"></video>
+          <div id="vPan" tabindex="0" aria-label="영상 위치 이동. 드래그하거나 방향키를 사용하세요."></div>
           <div id="vCaption" hidden><strong></strong><span></span></div>
         </div>
+        <div id="vTransport" class="v-frame-tools" hidden>
+          <button class="btn-secondary" id="vPlay">▶ 재생</button>
+          <input aria-label="영상 재생 위치" type="range" id="vSeek" min="0" max="1" value="0" step="0.01">
+          <button class="btn-text" id="vMute">음소거</button>
+        </div>
+        <div class="v-frame-tools">
+          <button class="btn-secondary" id="vSmaller" aria-label="화면 축소">−</button>
+          <input type="range" id="vZoom" aria-label="화면 배율" min="50" max="400" step="1" value="100">
+          <button class="btn-secondary" id="vLarger" aria-label="화면 확대">＋</button>
+          <output id="vScale" for="vZoom">100%</output>
+          <button class="btn-text" id="vResetFrame">원래대로</button>
+        </div>
+        <p class="v-note" id="vFrameHint">배율을 바꾼 뒤 화면을 끌어 위치를 맞추세요. 구간마다 따로 저장됩니다.</p>
         <div class="v-line v-between"><output id="vClock">00:00:00</output><button id="vPreview" class="btn-secondary">구간 미리보기</button></div>
         <div class="v-timeline"><div></div></div>
         <div class="v-pair">
@@ -684,6 +698,11 @@ export function mount(root,app){
   player.onerror=()=>{if(source)status('재생할 수 없는 파일입니다. H.264/AAC MP4를 권장합니다. 원본 백업은 가능합니다.',true);};
   player.onloadedmetadata=()=>{
     if(!Number.isFinite(player.duration)||player.duration<=0)return status('영상 길이를 확인할 수 없습니다. MP4 파일을 선택해 주세요.',true);
+    const ratio=player.videoWidth/player.videoHeight||16/9;
+    $('Stage').style.aspectRatio=String(ratio);
+    $('Stage').style.maxWidth=56*ratio+'vh';
+    $('Seek').max=player.duration;
+    $('Seek').value=0;
     $('SourceInfo').textContent+=' · '+stamp(player.duration);
     root.querySelector('.v-work').hidden=false;
     let draft;
@@ -697,6 +716,74 @@ export function mount(root,app){
     newCut(0);
     status('');
   };
+  const pan=$('Pan'),pointers=new Map();
+  let frame=framing(),gesture;
+  function paintFrame(f){
+    const pct=Math.round(f.zoom*100);
+    player.style.transform='translate('+f.x*100+'%,'+f.y*100+'%) scale('+f.zoom+')';
+    player.controls=f.zoom===1;
+    $('Transport').hidden=player.controls;
+    $('Scale').textContent=pct+'%';
+    $('Zoom').value=pct;
+    $('Zoom').setAttribute('aria-valuetext',pct+'%');
+    $('FrameHint').textContent=f.zoom===1?
+      '배율을 바꾼 뒤 화면을 끌어 위치를 맞추세요. 구간마다 따로 저장됩니다.':
+      '화면을 끌거나 방향키로 이동하세요. '+(f.zoom<1?'빈 공간은 검은색으로 저장됩니다.':'화면 안에 보이는 부분이 저장됩니다.');
+  }
+  function setFrame(next){
+    if(busy)return;
+    if(preview){preview=null;updateCaption();}
+    frame=framing(next);
+    paintFrame(frame);
+  }
+  function zoomTo(zoom){
+    const f=framing(preview?.frame||frame), scale=framing({zoom}).zoom;
+    setFrame({zoom:scale,x:f.x*scale/f.zoom,y:f.y*scale/f.zoom});
+  }
+  $('Smaller').onclick=()=>zoomTo((Number($('Zoom').value)-10)/100);
+  $('Larger').onclick=()=>zoomTo((Number($('Zoom').value)+10)/100);
+  $('Zoom').oninput=()=>zoomTo(Number($('Zoom').value)/100);
+  $('ResetFrame').onclick=()=>setFrame({});
+  $('Play').onclick=()=>player.paused?player.play().catch(report):player.pause();
+  $('Seek').oninput=()=>{player.currentTime=Number($('Seek').value);};
+  $('Mute').onclick=()=>{player.muted=!player.muted;};
+  player.onvolumechange=()=>{$('Mute').textContent=player.muted?'소리 켜기':'음소거';};
+  player.onpause=player.onplay=()=>{$('Play').textContent=player.paused?'▶ 재생':'Ⅱ 일시정지';};
+  function pointerCenter(){
+    const [a,b=a]=pointers.values(),rect=$('Stage').getBoundingClientRect();
+    return {x:((a.x+b.x)/2-rect.left)/rect.width-.5,y:((a.y+b.y)/2-rect.top)/rect.height-.5,
+      distance:Math.hypot(b.x-a.x,b.y-a.y)};
+  }
+  function beginPan(){
+    gesture=pointers.size?{origin:pointerCenter(),base:framing(preview?.frame||frame)}:null;
+    pan.classList.toggle('moving',!!gesture);
+  }
+  pan.onpointerdown=e=>{
+    if(busy||e.button!==0||pointers.size>=2)return;
+    pan.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    beginPan();
+  };
+  pan.onpointermove=e=>{
+    if(!pointers.has(e.pointerId)||!gesture)return;
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    const {origin,base}=gesture,now=pointerCenter();
+    const zoom=origin.distance?framing({zoom:base.zoom*now.distance/origin.distance}).zoom:base.zoom;
+    setFrame({zoom,x:now.x+(base.x-origin.x)*zoom/base.zoom,y:now.y+(base.y-origin.y)*zoom/base.zoom});
+  };
+  pan.onpointerup=pan.onpointercancel=pan.onlostpointercapture=e=>{
+    if(pointers.delete(e.pointerId))beginPan();
+  };
+  pan.onkeydown=e=>{
+    const move={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+    if(!move)return;
+    e.preventDefault();
+    const step=e.shiftKey ? .05 : .01,f=framing(preview?.frame||frame);
+    setFrame({...f,x:f.x+move[0]*step,y:f.y+move[1]*step});
+  };
+  function endPreview(){
+    preview=null;paintFrame(frame);updateCaption();
+  }
   function updateCaption(){
     const cap=$('Caption');
     const c=preview||{performer:$('Name').value,song:$('Song').value};
@@ -713,30 +800,32 @@ export function mount(root,app){
   }
   function newCut(start){
     editing=-1;preview=null;
+    frame=framing();paintFrame(frame);
     $('Add').textContent='＋ 구간 추가';$('CancelEdit').hidden=true;
     $('Start').value=stamp(start);$('End').value=stamp(player.duration);
     $('Order').value='';$('Name').value=$('Song').value='';
     updateCaption();selection();
   }
-  $('Name').oninput=$('Song').oninput=()=>{preview=null;updateCaption();};
-  $('Start').oninput=$('End').oninput=()=>{preview=null;selection();};
-  $('In').onclick=()=>{$('Start').value=stamp(player.currentTime);preview=null;selection();};
-  $('Out').onclick=()=>{$('End').value=stamp(player.currentTime);preview=null;selection();};
+  $('Name').oninput=$('Song').oninput=endPreview;
+  $('Start').oninput=$('End').oninput=()=>{endPreview();selection();};
+  $('In').onclick=()=>{$('Start').value=stamp(player.currentTime);endPreview();selection();};
+  $('Out').onclick=()=>{$('End').value=stamp(player.currentTime);endPreview();selection();};
   player.ontimeupdate=()=>{
     $('Clock').textContent=stamp(player.currentTime);
-    if(preview && player.currentTime>=preview.end){player.pause();preview=null;}
+    $('Seek').value=player.currentTime;
+    if(preview && player.currentTime>=preview.end){player.pause();endPreview();}
     updateCaption();
   };
   async function playCut(c){
     if(!c)return status('시작과 끝 시각을 원본 길이 안에서 선택해 주세요.',true);
-    preview=c;player.currentTime=c.start;updateCaption();
-    player.scrollIntoView({block:'nearest'});
+    preview=c;player.currentTime=c.start;paintFrame(framing(c.frame));updateCaption();
+    $('Stage').scrollIntoView({block:'nearest'});
     try{await player.play();}catch(e){report(e);}
   }
   function pick(){
     const span=selection();
     return span && {...span,title:$('Title').value.trim(),category:$('Category').value,date:$('Date').value,performer:$('Name').value.trim(),
-      song:$('Song').value.trim(),always:$('Always').value==='yes'};
+      song:$('Song').value.trim(),always:$('Always').value==='yes',frame:{...frame}};
   }
   $('Preview').onclick=()=>playCut(pick());
   $('CancelEdit').onclick=()=>newCut(queue.at(-1)?.end||0);
@@ -750,13 +839,14 @@ export function mount(root,app){
   };
   function editCut(i){
     const c=queue[i];editing=i;preview=null;player.pause();player.currentTime=c.start;
+    frame=framing(c.frame);paintFrame(frame);
     $('Title').value=c.title;$('Date').value=c.date;$('Order').value='';
     $('Category').value=c.category||'';
     $('Name').value=c.performer;$('Song').value=c.song;
     $('Start').value=stamp(c.start);$('End').value=stamp(c.end);
     $('Always').value=c.always?'yes':'no';
     $('CancelEdit').hidden=false;$('Add').textContent='구간 수정 완료';
-    updateCaption();selection();player.scrollIntoView({block:'nearest'});
+    updateCaption();selection();$('Stage').scrollIntoView({block:'nearest'});
   }
   function renderQueue(){
     $('Queue').hidden=!queue.length;
@@ -770,7 +860,8 @@ export function mount(root,app){
         button('내려받기',()=>run([c],true),folderless()?'btn-secondary':'btn-text')];
       if(!folderless())tools.push(button(google()?'게시':'폴더에 저장',()=>run([c]),'btn-secondary'));
       if(c.saved?.one)tools.push(button('링크 등록',()=>openLink(c,null,null,c.saved.one)));
-      const label=[stamp(c.start)+' – '+stamp(c.end),c.saved?.one,c.saved?.google].filter(Boolean).join(' · ');
+      const zoom=framing(c.frame).zoom;
+      const label=[stamp(c.start)+' – '+stamp(c.end),zoom!==1?Math.round(zoom*100)+'%':'',c.saved?.one,c.saved?.google].filter(Boolean).join(' · ');
       $('Cuts').append(item((i+1)+'. '+c.performer+' · '+c.song,label,...tools));
     });
     $('Estimate').textContent='총 '+stamp(duration)+' · 예상 '+bytes(duration*($('Quality').value==='720'?2660000:5160000)/8)+' · 페이지를 닫기 전에 저장하세요.';

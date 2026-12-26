@@ -1,7 +1,7 @@
 // node --test test-videos.mjs · no login, network or production writes
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { seconds, stamp, safeName } from './video-editor.js';
+import { seconds, stamp, safeName, framing } from './video-editor.js';
 import { videoLink, readLinks, readLinkFile, matchingPost,clipDetails,eventFolder } from './video-folder.js';
 import { VideoDrive, sendChunks } from './video-drive.js';
 import { videoCategory } from './videos.js';
@@ -12,6 +12,15 @@ test('existing performances follow their title, explicit category takes priority
     assert.equal(videoCategory({title}),category);
   }
   assert.equal(videoCategory({title:'제3회 송년연주회',category:'연습·수업'}),'연습·수업');
+});
+
+test('framing defaults, pan limits and normalized offsets',()=>{
+  assert.deepEqual(framing(),{zoom:1,x:0,y:0});
+  assert.deepEqual(framing({zoom:1,x:.2,y:.4}),framing());
+  assert.deepEqual(framing({zoom:2,x:-2,y:4}),{zoom:2,x:-.5,y:.5});
+  assert.deepEqual(framing({zoom:0,x:-.3,y:.6}),{zoom:.5,x:-.25,y:.25});
+  assert.deepEqual(framing({zoom:8,x:-.2,y:.2}),{zoom:4,x:-.2,y:.2});
+  assert.deepEqual(framing({zoom:NaN,x:Infinity,y:NaN}),framing());
 });
 
 test('long recordings, fractional times and invalid minute values',()=>{
