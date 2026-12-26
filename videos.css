@@ -1,0 +1,52 @@
+#videoWorkspace [hidden]{display:none!important}
+#videoWorkspace{font-size:14px;color:var(--ink);overflow-wrap:anywhere}
+#videoWorkspace :is(input,select,button){font-family:inherit;max-width:100%}
+#videoWorkspace :is(input,select){font-size:14px;background:white;color:var(--ink);border:1px solid var(--paper-line);border-radius:9px;padding:10px;width:100%;min-width:0}
+#videoWorkspace :is(.v-line,.v-between) select{width:auto;max-width:100%}
+#videoWorkspace :is(.v-box,.v-row,.v-empty){border:1px solid var(--paper-line);border-radius:var(--radius);background:var(--paper);padding:18px 20px;box-shadow:var(--shadow)}
+#videoWorkspace .v-box{margin:14px 0;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+#videoWorkspace .v-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0;flex-wrap:wrap}
+#videoWorkspace .v-box .v-row{box-shadow:none;background:#fffaf3;padding:12px}
+#videoWorkspace .v-row strong{font-size:15px;color:var(--wood-dark)}
+#videoWorkspace .v-note{color:var(--ink-soft);font-size:12.5px;line-height:1.65;margin:3px 0}
+#videoWorkspace details summary{cursor:pointer;color:var(--wood);font-weight:600}
+#videoWorkspace details ol{padding-left:20px}
+#videoWorkspace .v-empty{text-align:center;color:var(--ink-soft);padding:40px 12px;margin:12px 0}
+#videoWorkspace :is(.v-line,.v-between,.v-tools){display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+#videoWorkspace .v-tools{margin-bottom:14px}
+#videoWorkspace .v-between{justify-content:space-between}
+#videoWorkspace h3{margin:0;font-size:17px;color:var(--wood)}
+#videoWorkspace a{display:inline-block;text-decoration:none}
+#videoWorkspace button:disabled{cursor:wait;opacity:.55}
+#videoWorkspace #vSearch{width:min(260px,100%)}
+#videoWorkspace .v-file{position:relative;cursor:pointer;overflow:hidden}
+#videoWorkspace #vSource{position:absolute;inset:0;opacity:0;cursor:pointer}
+#videoWorkspace .v-file:focus-within{outline:2px solid var(--gold)}
+#videoWorkspace .v-work{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:20px}
+#videoWorkspace .v-stage{position:relative;overflow:hidden;border-radius:12px;background:#1b1815;margin-bottom:10px;scroll-margin:65px}
+#videoWorkspace video,#videoWorkspace iframe{display:block;width:100%;max-height:56vh;aspect-ratio:16/9;background:#171513;border:0;border-radius:10px}
+#videoWorkspace #vCaption{pointer-events:none;position:absolute;left:5%;right:5%;bottom:20%;display:grid;gap:2px;padding:6px 12px;color:#fff;background:#151510cc;border-left:3px solid #efc57c;font-size:clamp(11px,1.3vw,16px)}
+#videoWorkspace #vCaption strong{color:#efc57c;font-size:1.2em}
+#videoWorkspace #vClock{font-variant-numeric:tabular-nums;font-weight:700;color:var(--wood)}
+#videoWorkspace .v-timeline{background:var(--paper-line);height:6px;overflow:hidden;border-radius:6px;margin:15px 0}
+#videoWorkspace .v-timeline div{background:var(--status-done);height:100%}
+#videoWorkspace .v-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#videoWorkspace .v-pair button{width:100%;margin-bottom:8px;padding-inline:4px}
+#videoWorkspace .v-fields,#videoWorkspace label:not(.v-file){display:grid;gap:5px;grid-template-columns:minmax(0,1fr);font-size:12.5px;font-weight:600;color:var(--wood)}
+#videoWorkspace .v-fields{gap:10px;align-content:start}
+#videoWorkspace #vQuota{font-weight:600;color:var(--status-done)}
+#videoWorkspace #vFiles{max-height:260px;overflow-y:auto}
+#videoWorkspace #vBusy{position:fixed;z-index:50;bottom:16px;left:50%;transform:translateX(-50%);width:min(92vw,520px);background:var(--wood-dark);color:white;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px;border-radius:12px;box-shadow:var(--shadow-lift)}
+#videoWorkspace #vBusy progress{accent-color:var(--gold);flex:1;min-width:80px}
+#videoWorkspace #vBusy button{color:white}
+#videoWorkspace #vStatus:not(:empty){margin:16px 0;padding:12px;border-radius:9px;background:var(--status-done-bg);color:var(--status-done)}
+#videoWorkspace #vStatus.v-error{background:var(--danger-bg);color:var(--danger)}
+#videoWorkspace :is(.v-box,video,#vStatus){scroll-margin-top:85px}
+#videoWorkspace #vDownloads:empty,#videoWorkspace #vFiles:empty,#videoWorkspace #vQuota:empty{display:none}
+@media(max-width:760px){
+  #videoWorkspace .v-work,#videoWorkspace #vLink .v-pair{grid-template-columns:minmax(0,1fr)}
+  #videoWorkspace :is(.v-box,.v-row){padding:13px}
+  #videoWorkspace .v-tools button{font-size:13px;flex:1 1 auto;padding:10px 9px}
+  #videoWorkspace .v-row .v-line{gap:6px}
+  #videoWorkspace :is(input,select){font-size:16px}
+}

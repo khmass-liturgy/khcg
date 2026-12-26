@@ -1,0 +1,107 @@
+// Disk-backed clip renderer. Only a single output is staged at a time.
+export function seconds(text){
+  const value=String(text).trim();
+  if(!/^(?:\d+:){0,2}\d+(?:\.\d{1,3})?$/.test(value)) return NaN;
+  const parts=value.split(':').map(Number);
+  if(parts.slice(1).some(x=>x>=60)) return NaN;
+  return parts.reduce((sum,x)=>sum*60+x,0);
+}
+export function stamp(seconds){
+  const ms=Math.round(seconds*1000);
+  const pad=n=>String(n).padStart(2,'0');
+  return [Math.floor(ms/3600000),Math.floor(ms/60000)%60,Math.floor(ms/1000)%60].map(pad).join(':')+
+    (ms%1000 ? '.'+String(ms%1000).padStart(3,'0') : '');
+}
+export function safeName(text){
+  return text.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').trim().slice(0,150);
+}
+export async function tempFile(){
+  if(!navigator.storage?.getDirectory) throw Error('임시 디스크를 사용할 수 없습니다. 최신 PC Chrome 또는 Edge에서 열어 주세요.');
+  const root=await navigator.storage.getDirectory();
+  const dir=await root.getDirectoryHandle('khcg-video-cache',{create:true});
+  const key=Date.now()+'-'+crypto.randomUUID();
+  for await(const name of dir.keys()){
+    if(Number(name.split('-')[0]) < Date.now()-86400000) await dir.removeEntry(name).catch(()=>{});
+  }
+  const handle=await dir.getFileHandle(key,{create:true});
+  return {handle, remove:()=>dir.removeEntry(key).catch(()=>{})};
+}
+
+function captionPainter(clip,width,height){
+  const canvas=document.createElement('canvas');
+  canvas.width=width;
+  canvas.height=height;
+  const ctx=canvas.getContext('2d',{alpha:false});
+  const unit=Math.min(width,height)/720;
+  const left=36*unit;
+  let first;
+  return sample=>{
+    first ??= sample.timestamp;
+    sample.draw(ctx,0,0,width,height);
+    if(clip.always || sample.timestamp-first<7){
+      const y=height-158*unit;
+      ctx.fillStyle='rgba(19, 20, 17, .80)';
+      ctx.fillRect(left,y,width-2*left,118*unit);
+      ctx.fillStyle='#efc57c';
+      ctx.fillRect(left,y,5*unit,118*unit);
+      ctx.font='bold '+(36*unit)+'px "Malgun Gothic", sans-serif';
+      ctx.fillText(clip.performer,left+26*unit,y+48*unit,width-2*left-52*unit);
+      ctx.font=(28*unit)+'px "Malgun Gothic", sans-serif';
+      ctx.fillStyle='#fffdf6';
+      ctx.fillText(clip.song,left+26*unit,y+92*unit,width-2*left-52*unit);
+    }
+    return canvas;
+  };
+}
+
+export async function renderClip(source,clip,quality,progress,signal){
+  const m=await import('./vendor/mediabunny/mediabunny.min.mjs');
+  const input=new m.Input({formats:m.ALL_FORMATS,source:new m.BlobSource(source)});
+  let temp,stream,conversion;
+  const stop=()=>conversion?.cancel().catch(()=>{});
+  try{
+    const video=await input.getPrimaryVideoTrack(), audio=await input.getPrimaryAudioTrack();
+    if(!video || !await video.canDecode() || (audio && !await audio.canDecode()))
+      throw Error('이 브라우저에서 원본을 해독할 수 없습니다. H.264/AAC 방식의 MP4를 권장합니다.');
+    const w=await video.getDisplayWidth(), h=await video.getDisplayHeight();
+    const factor=Math.min(1,quality/Math.min(w,h),Math.round(quality*16/9)/Math.max(w,h));
+    const even=n=>Math.max(2,Math.round(n*factor/2)*2);
+    const width=even(w),height=even(h);
+    const bitrate=quality===720?2500000:5000000;
+    const mp4=await m.canEncodeVideo('avc',{width,height,bitrate}) &&
+      (!audio || await m.canEncodeAudio('aac',{numberOfChannels:2,sampleRate:48000,bitrate:160000}));
+    const type=mp4?'video/mp4':'video/webm';
+    const name=safeName(clip.date+' '+clip.performer+' - '+clip.song)+(mp4?'.mp4':'.webm');
+    signal.throwIfAborted();
+    temp=await tempFile();
+    stream=await temp.handle.createWritable();
+    const output=new m.Output({
+      format:mp4?new m.Mp4OutputFormat({fastStart:false}):new m.WebMOutputFormat(),
+      target:new m.StreamTarget(stream,{chunked:true, chunkSize:4*1024*1024})
+    });
+    conversion=await m.Conversion.init({
+      input,output,tracks:'primary',tags:{},trim:{start:clip.start,end:clip.end},
+      video:{width,height,fit:'contain',codec:mp4?'avc':'vp9',bitrate,
+        process:captionPainter(clip,width,height),forceTranscode:true},
+      audio:{codec:mp4?'aac':'opus',bitrate:160000,sampleRate:48000,numberOfChannels:2,forceTranscode:true}
+    });
+    if(!conversion.isValid || !conversion.utilizedTracks.includes(video) ||
+      (audio && !conversion.utilizedTracks.includes(audio)))
+      throw Error('영상 또는 소리 변환이 지원되지 않습니다. 최신 PC Chrome 또는 Edge에서 시도해 주세요.');
+    signal.throwIfAborted();
+    signal.addEventListener('abort',stop,{once:true});
+    conversion.onProgress=progress;
+    await conversion.execute();
+    signal.throwIfAborted();
+    const blob=await temp.handle.getFile();
+    if(!blob.size) throw Error('편집 결과가 비어 있습니다. 구간을 확인해 주세요.');
+    return {file:new File([blob],name,{type}), remove:temp.remove};
+  }catch(err){
+    if(stream && !stream.locked) await stream.abort().catch(()=>{});
+    if(temp) await temp.remove();
+    throw err;
+  }finally{
+    signal.removeEventListener('abort',stop);
+    input.dispose();
+  }
+}
