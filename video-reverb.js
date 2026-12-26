@@ -2,6 +2,9 @@
 export function reverbLevel(value){
   return Number.isFinite(value)?Math.min(40,Math.max(0,Math.round(value))):0;
 }
+export function clipVolume(value){
+  return Number.isFinite(value)?Math.min(300,Math.max(0,Math.round(value))):100;
+}
 
 function delay(frames){
   const buffer=new Float32Array(frames);
@@ -44,14 +47,21 @@ export function guitarRoom(rate,channel){
   }
   const a=comb(25.31),b=comb(31.73),c=comb(37.13),d=comb(43.67);
   const diffuse1=diffuser(5.17),diffuse2=diffuser(2.39),diffuse3=diffuser(1.37);
-  return (input,output,percent)=>{
-    const wet=percent/100;
+  return (input,output,percent,volume=100)=>{
+    const wet=percent/100,gain=volume/100;
+    if(!wet&&gain<=1){
+      for(let i=0;i<input.length;i++)output[i]=input[i]*gain;
+      return;
+    }
     for(let i=0;i<input.length;i++){
       const dry=input[i];
-      low=bass*low+(1-bass)*dry;
-      const x=pre(dry-low);
-      const tail=diffuse3(diffuse2(diffuse1((a(x)+b(x)+c(x)+d(x))*.35)));
-      const y=dry*(1-.35*wet)+tail*wet;
+      let tail=0;
+      if(wet){
+        low=bass*low+(1-bass)*dry;
+        const x=pre(dry-low);
+        tail=diffuse3(diffuse2(diffuse1((a(x)+b(x)+c(x)+d(x))*.35)));
+      }
+      const y=(dry*(1-.35*wet)+tail*wet)*gain;
       // Soft knee for occasional overlapping peaks, leaving quieter notes linear.
       output[i]=Math.abs(y)<=.94?y:Math.sign(y)*(.94+.06*Math.tanh((Math.abs(y)-.94)/.06));
     }
@@ -63,18 +73,20 @@ if(typeof registerProcessor==='function'){
     constructor(options){
       super();
       this.level=options.processorOptions.level;
+      this.volume=options.processorOptions.volume;
       this.rooms=[];
       this.port.onmessage=({data})=>{
-        if(data.reset||!data.level)this.rooms=[];
+        if(data.reset||(!data.level&&this.level))this.rooms=[];
         this.level=data.level;
+        this.volume=data.volume;
       };
     }
     process([input],[output]){
       for(let ch=0;ch<output.length;ch++){
         const src=input[ch]||input[0];
         if(!src)continue;
-        if(!this.level)output[ch].set(src);
-        else (this.rooms[ch]??=guitarRoom(sampleRate,ch))(src,output[ch],this.level);
+        if(!this.level&&this.volume===100)output[ch].set(src);
+        else (this.rooms[ch]??=guitarRoom(sampleRate,ch))(src,output[ch],this.level,this.volume);
       }
       return true;
     }
@@ -82,11 +94,13 @@ if(typeof registerProcessor==='function'){
 }
 
 export function guitarPreview(player,onUnavailable){
-  let context,ready,node,source,level=0,failed=false,closed=false;
-  function update(value,reset=false){
-    level=reverbLevel(value);
-    node?.port.postMessage({level,reset});
-    if(failed)onUnavailable(level>0);
+  let context,ready,node,source,level=0,volume=100,failed=false,closed=false;
+  const active=()=>level>0||volume!==100;
+  function update(settings,reset=false){
+    level=reverbLevel(settings.reverb);
+    volume=clipVolume(settings.volume);
+    node?.port.postMessage({level,volume,reset});
+    if(failed)onUnavailable(active());
   }
   function fallback(){
     if(closed||failed)return;
@@ -96,17 +110,17 @@ export function guitarPreview(player,onUnavailable){
       node?.disconnect();
       source.connect(context.destination);
     }
-    onUnavailable(level>0);
+    onUnavailable(active());
   }
   function start(){
-    if(closed||(!level&&!context))return;
+    if(closed||(!active()&&!context))return;
     try{
       context??=new AudioContext({latencyHint:'interactive'});
       context.resume().catch(fallback);
       if(!ready&&!failed){
         ready=context.audioWorklet.addModule(import.meta.url).then(()=>{
           if(closed||failed)return;
-          node=new AudioWorkletNode(context,'guitar-room',{outputChannelCount:[2],processorOptions:{level}});
+          node=new AudioWorkletNode(context,'guitar-room',{outputChannelCount:[2],processorOptions:{level,volume}});
           node.onprocessorerror=fallback;
           node.connect(context.destination);
           source=context.createMediaElementSource(player);
@@ -120,7 +134,7 @@ export function guitarPreview(player,onUnavailable){
   player.addEventListener('pause',()=>{
     if(!closed&&player.paused)context?.suspend().catch(()=>{});
   });
-  player.addEventListener('seeking',()=>update(level,true));
+  player.addEventListener('seeking',()=>update({reverb:level,volume},true));
   return {update,start,close(){
     closed=true;
     source?.disconnect();

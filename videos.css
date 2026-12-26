@@ -39,14 +39,16 @@
 #videoWorkspace .v-frame-tools{display:flex;align-items:center;gap:8px;margin-top:8px}
 #videoWorkspace .v-frame-tools button{flex:none;min-height:36px;padding:6px 9px}
 #videoWorkspace .v-frame-tools input[type=range]{flex:1;min-width:0;width:auto;padding:0;height:32px;border:0;accent-color:var(--wood);cursor:pointer;background:transparent}
-#videoWorkspace :is(#vScale,#vMix){min-width:4ch;text-align:right;color:var(--wood-dark);font-variant-numeric:tabular-nums;font-weight:600}
-#videoWorkspace :is(#vFrameHint,#vSoundHint){margin:4px 0 10px}
-#videoWorkspace #vCaption{pointer-events:none;position:absolute;left:5%;right:5%;bottom:20%;display:grid;gap:2px;padding:6px 12px;color:#fff;background:#151510cc;border-left:3px solid #efc57c;font-size:clamp(11px,1.3vw,16px)}
+#videoWorkspace :is(#vScale,#vMix,#vVolumeText){min-width:4ch;text-align:right;color:var(--wood-dark);font-variant-numeric:tabular-nums;font-weight:600}
+#videoWorkspace :is(#vFrameHint,#vSoundHint,#vVolumeHint){margin:4px 0 10px}
+#videoWorkspace #vCaption{pointer-events:none;position:absolute;left:5%;right:5%;bottom:0;display:grid;gap:2px;padding:1% 2%;color:#fff;background:#151510cc;border-left:3px solid #efc57c;font-size:clamp(11px,1.3vw,16px);line-height:1.2}
+#videoWorkspace #vCaption>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #videoWorkspace #vCaption strong{color:#efc57c;font-size:1.2em}
 #videoWorkspace #vClock{font-variant-numeric:tabular-nums;font-weight:700;color:var(--wood)}
 #videoWorkspace .v-timeline{background:var(--paper-line);height:6px;overflow:hidden;border-radius:6px;margin:15px 0}
 #videoWorkspace .v-timeline div{background:var(--status-done);height:100%}
 #videoWorkspace .v-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#videoWorkspace .v-caption-inputs{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
 #videoWorkspace .v-pair button{width:100%;margin-bottom:8px;padding-inline:4px}
 #videoWorkspace .v-fields,#videoWorkspace label:not(.v-file){display:grid;gap:5px;grid-template-columns:minmax(0,1fr);font-size:12.5px;font-weight:600;color:var(--wood)}
 #videoWorkspace .v-fields{gap:10px;align-content:start}

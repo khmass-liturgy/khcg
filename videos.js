@@ -1,7 +1,7 @@
 import { VideoDrive } from './video-drive.js?v=20261226-1';
 import { OneDriveFolder, videoLink, readLinks, readLinkFile, matchingPost, clipDetails,videoFile } from './video-folder.js?v=20261226-4';
-import { seconds,stamp,renderClip,tempFile,safeName,framing } from './video-editor.js?v=20261226-6';
-import { reverbLevel, guitarPreview } from './video-reverb.js?v=20261226-6';
+import { seconds,stamp,renderClip,tempFile,safeName,framing } from './video-editor.js?v=20261226-7';
+import { reverbLevel, clipVolume, guitarPreview } from './video-reverb.js?v=20261226-7';
 
 const categories=['월례발표회','송년연주회','뮤직캠프','기타 연주회','연습·수업','기타'];
 const categoryOptions='<option value="">공연명으로 자동 분류</option>'+categories.map(name=>'<option>'+name+'</option>').join('');
@@ -102,13 +102,20 @@ const markup = `
         </div>
         <p class="v-note" id="vFrameHint">배율을 바꾼 뒤 화면을 끌어 위치를 맞추세요. 구간마다 따로 저장됩니다.</p>
         <div class="v-frame-tools">
+          <label for="vVolume">구간 음량</label>
+          <input type="range" id="vVolume" min="0" max="300" step="1" value="100">
+          <output id="vVolumeText" for="vVolume">100%</output>
+          <button id="vVolumeReset" class="btn-text" aria-label="구간 음량을 100%로 복원">기본값</button>
+        </div>
+        <p class="v-note" id="vVolumeHint">100%는 원래 크기입니다. 0%로 저장하면 이 구간은 무음입니다.</p>
+        <div class="v-frame-tools">
           <label for="vReverb">기타 리버브</label>
           <input type="range" id="vReverb" min="0" max="40" step="1" value="15">
           <output id="vMix" for="vReverb">15%</output>
           <button id="vDry" class="btn-text">끄기</button>
         </div>
-        <p class="v-note" id="vSoundHint">재생하면서 잔향을 조절하세요. 0%는 원음입니다.</p>
-        <p class="v-note" id="vSoundWarning" role="status" hidden>이 브라우저에서는 원음만 들립니다. 저장할 때 리버브가 적용됩니다.</p>
+        <p class="v-note" id="vSoundHint">재생하면서 잔향을 조절하세요. 0%는 리버브를 끕니다.</p>
+        <p class="v-note" id="vSoundWarning" role="status" hidden>이 브라우저에서는 원음만 들립니다. 저장할 때 음량과 리버브가 적용됩니다.</p>
         <div class="v-line v-between"><output id="vClock">00:00:00</output><button id="vPreview" class="btn-secondary">구간 미리보기</button></div>
         <div class="v-timeline"><div></div></div>
         <div class="v-pair">
@@ -122,9 +129,11 @@ const markup = `
         <label>공연명<input id="vTitle" maxlength="90" placeholder="예) 제3회 송년연주회"></label>
         <label>영상 분류<select id="vCategory">${categoryOptions}</select></label>
         <label>공연 날짜<input type="date" id="vDate"></label>
-        <label>연주자<input id="vName" maxlength="60" placeholder="이름 또는 합주팀"></label>
-        <label>곡명<input id="vSong" maxlength="130" placeholder="곡명 · 작곡자"></label>
         <label>영상 캡션<select id="vAlways"><option value="no">첫 7초에 연주자와 곡명</option><option value="yes">구간 내내 연주자와 곡명</option></select></label>
+        <div class="v-pair v-caption-inputs">
+          <label>연주자<input id="vName" maxlength="60" placeholder="이름 또는 합주팀"></label>
+          <label>곡명<input id="vSong" maxlength="130" placeholder="곡명 · 작곡자"></label>
+        </div>
         <div class="v-line"><button id="vAdd" class="btn-primary">＋ 구간 추가</button><button id="vCancelEdit" class="btn-text" hidden>수정 취소</button></div>
       </div>
     </div>
@@ -204,23 +213,30 @@ export function mount(root,app){
   const folderless=()=>!google() && downloadMode;
   const player=$('Player'), queue=[], urls=[];
   const sound=guitarPreview(player,show=>{$('SoundWarning').hidden=!show;});
-  let mix=15,lastMix=15;
-  function displayMix(value,reset=false){
-    const level=reverbLevel(value);
+  let mix={reverb:15,volume:100},lastMix=15;
+  function displayMix(settings,reset=false){
+    const level=reverbLevel(settings.reverb),volume=clipVolume(settings.volume);
+    $('Volume').value=volume;
+    $('Volume').setAttribute('aria-valuetext',volume===0?'무음':volume+'%');
+    $('VolumeText').textContent=volume+'%';
     $('Reverb').value=level;
     $('Reverb').setAttribute('aria-valuetext',level+'%');
     $('Mix').textContent=level+'%';
     $('Dry').textContent=level?'끄기':'켜기';
-    sound.update(level,reset);
+    sound.update(settings,reset);
   }
-  function changeMix(value,reset=false){
-    mix=reverbLevel(value);
-    if(mix)lastMix=mix;
+  function changeMix(settings,reset=false){
+    mix={reverb:reverbLevel(settings.reverb),volume:clipVolume(settings.volume)};
+    if(mix.reverb)lastMix=mix.reverb;
     displayMix(mix,reset);
     if(!player.paused)sound.start();
   }
-  $('Reverb').oninput=()=>changeMix(Number($('Reverb').value));
-  $('Dry').onclick=()=>changeMix(Number($('Reverb').value)?0:lastMix);
+  function readMix(){
+    changeMix({volume:Number($('Volume').value),reverb:Number($('Reverb').value)});
+  }
+  $('Volume').oninput=$('Reverb').oninput=readMix;
+  $('VolumeReset').onclick=()=>{$('Volume').value=100;readMix();};
+  $('Dry').onclick=()=>{$('Reverb').value=Number($('Reverb').value)?0:lastMix;readMix();};
   let source, sourceUrl, sourceTemp, preview, editing=-1, busy, editId, connectedFiles=[];
   let watching=new URL(location.href).searchParams.get('video');
   const status=(message,error=false)=>{
@@ -729,13 +745,18 @@ export function mount(root,app){
   };
   const pan=$('Pan'),pointers=new Map();
   let frame=framing(),gesture;
+  function positionControls(){
+    // Keep the transport outside the image whenever a bottom caption is present.
+    const native=$('Zoom').value==='100'&&$('Caption').hidden&&!preview;
+    if(player.controls!==native)player.controls=native;
+    $('Transport').hidden=native;
+  }
   function paintFrame(f){
     const pct=Math.round(f.zoom*100);
     player.style.transform='translate('+f.x*100+'%,'+f.y*100+'%) scale('+f.zoom+')';
-    player.controls=f.zoom===1;
-    $('Transport').hidden=player.controls;
     $('Scale').textContent=pct+'%';
     $('Zoom').value=pct;
+    positionControls();
     $('Zoom').setAttribute('aria-valuetext',pct+'%');
     $('FrameHint').textContent=f.zoom===1?
       '배율을 바꾼 뒤 화면을 끌어 위치를 맞추세요. 구간마다 따로 저장됩니다.':
@@ -803,6 +824,7 @@ export function mount(root,app){
     const cap=$('Caption');
     const c=preview||{performer:$('Name').value,song:$('Song').value};
     cap.hidden=!(c.performer||c.song)||(preview && !preview.always && player.currentTime-preview.start>=7);
+    positionControls();
     cap.firstChild.textContent=c.performer;cap.lastChild.textContent=c.song;
   }
   function selection(){
@@ -815,7 +837,7 @@ export function mount(root,app){
   }
   function newCut(start){
     editing=-1;preview=null;
-    changeMix(15,true);
+    changeMix({reverb:15,volume:100},true);
     frame=framing();paintFrame(frame);
     $('Add').textContent='＋ 구간 추가';$('CancelEdit').hidden=true;
     $('Start').value=stamp(start);$('End').value=stamp(player.duration);
@@ -835,7 +857,7 @@ export function mount(root,app){
   async function playCut(c){
     if(!c)return status('시작과 끝 시각을 원본 길이 안에서 선택해 주세요.',true);
     preview=c;player.currentTime=c.start;paintFrame(framing(c.frame));updateCaption();
-    displayMix(c.reverb,true);
+    displayMix(c,true);
     $('Stage').scrollIntoView({block:'nearest'});
     try{
       await sound.start();
@@ -845,7 +867,7 @@ export function mount(root,app){
   function pick(){
     const span=selection();
     return span && {...span,title:$('Title').value.trim(),category:$('Category').value,date:$('Date').value,performer:$('Name').value.trim(),
-      song:$('Song').value.trim(),always:$('Always').value==='yes',frame:{...frame},reverb:mix};
+      song:$('Song').value.trim(),always:$('Always').value==='yes',frame:{...frame},...mix};
   }
   $('Preview').onclick=()=>playCut(pick());
   $('CancelEdit').onclick=()=>newCut(queue.at(-1)?.end||0);
@@ -859,7 +881,7 @@ export function mount(root,app){
   };
   function editCut(i){
     const c=queue[i];editing=i;preview=null;player.pause();player.currentTime=c.start;
-    changeMix(c.reverb,true);
+    changeMix(c,true);
     frame=framing(c.frame);paintFrame(frame);
     $('Title').value=c.title;$('Date').value=c.date;
     $('Category').value=c.category||'';
@@ -883,7 +905,8 @@ export function mount(root,app){
       if(c.saved?.one)tools.push(button('링크 등록',()=>openLink(c,null,null,c.saved.one)));
       const zoom=framing(c.frame).zoom;
       const label=[stamp(c.start)+' – '+stamp(c.end),zoom!==1?Math.round(zoom*100)+'%':'',
-        reverbLevel(c.reverb)?'리버브 '+reverbLevel(c.reverb)+'%':'원음',c.saved?.one,c.saved?.google].filter(Boolean).join(' · ');
+        clipVolume(c.volume)?'음량 '+clipVolume(c.volume)+'%':'무음',
+        reverbLevel(c.reverb)?'리버브 '+reverbLevel(c.reverb)+'%':'리버브 끔',c.saved?.one,c.saved?.google].filter(Boolean).join(' · ');
       $('Cuts').append(item((i+1)+'. '+c.performer+' · '+c.song,label,...tools));
     });
     $('Estimate').textContent='총 '+stamp(duration)+' · 예상 '+bytes(duration*($('Quality').value==='720'?2660000:5160000)/8)+' · 페이지를 닫기 전에 저장하세요.';

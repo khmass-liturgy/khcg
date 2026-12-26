@@ -5,7 +5,25 @@ import { seconds, stamp, safeName, framing } from './video-editor.js';
 import { videoLink, readLinks, readLinkFile, matchingPost,clipDetails,eventFolder } from './video-folder.js';
 import { VideoDrive, sendChunks } from './video-drive.js';
 import { videoCategory } from './videos.js';
-import { guitarRoom, reverbLevel } from './video-reverb.js';
+import { guitarRoom, reverbLevel, clipVolume } from './video-reverb.js';
+
+test('volume defaults, mute, dry gain, reverb gain and peak limiting',()=>{
+  assert.deepEqual([undefined,NaN,0,-1,65,125,500].map(clipVolume),[100,100,0,0,65,125,300]);
+  const input=Float32Array.of(-.25,0,.125,.25,-1,1);
+  const render=(level,volume)=>{
+    const out=input.slice();
+    guitarRoom(48000,0)(out,out,level,volume);
+    return out;
+  };
+  assert.deepEqual(render(0,100),input);
+  assert.deepEqual(render(0,50),input.map(x=>x*.5));
+  for(const level of [0,15]){
+    assert(render(level,0).every(x=>x===0));
+    const loud=render(level,200);
+    assert.equal(loud[2],render(level,100)[2]*2);
+    assert(loud.every(x=>Math.abs(x)<=1));
+  }
+});
 
 test('guitar room preserves the attack, fades, and carries state across encoder blocks',()=>{
   assert.deepEqual([undefined,NaN,-4,0,15,99].map(reverbLevel),[0,0,0,0,15,40]);

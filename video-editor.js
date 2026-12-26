@@ -1,7 +1,7 @@
 // Disk-backed clip renderer. Only a single output is staged at a time.
-import { guitarRoom, reverbLevel } from './video-reverb.js?v=20261226-6';
+import { guitarRoom, reverbLevel, clipVolume } from './video-reverb.js?v=20261226-7';
 
-function audioEffect(m,level){
+function audioEffect(m,level,volume){
   const rooms=[];
   return sample=>{
     const {sampleRate,numberOfChannels,numberOfFrames,timestamp}=sample;
@@ -10,7 +10,7 @@ function audioEffect(m,level){
       const plane=data.subarray(ch*numberOfFrames,(ch+1)*numberOfFrames);
       sample.copyTo(plane,{format:'f32-planar',planeIndex:ch});
       const mix=rooms[ch]??=guitarRoom(sampleRate,ch);
-      mix(plane,plane,level);
+      mix(plane,plane,level,volume);
     }
     return new m.AudioSample({format:'f32-planar',data,sampleRate,numberOfChannels,timestamp});
   };
@@ -71,7 +71,7 @@ function captionPainter(clip,width,height){
     }
     sample.draw(ctx,dx,dy,width*zoom,height*zoom);
     if(clip.always || sample.timestamp-first<7){
-      const y=height-158*unit;
+      const y=height-118*unit;
       ctx.fillStyle='rgba(19, 20, 17, .80)';
       ctx.fillRect(left,y,width-2*left,118*unit);
       ctx.fillStyle='#efc57c';
@@ -111,13 +111,13 @@ export async function renderClip(source,clip,quality,progress,signal){
       format:mp4?new m.Mp4OutputFormat({fastStart:false}):new m.WebMOutputFormat(),
       target:new m.StreamTarget(stream,{chunked:true, chunkSize:4*1024*1024})
     });
-    const level=reverbLevel(clip.reverb);
+    const level=reverbLevel(clip.reverb),volume=clipVolume(clip.volume);
     conversion=await m.Conversion.init({
       input,output,tracks:'primary',tags:{},trim:{start:clip.start,end:clip.end},
       video:{width,height,fit:'contain',codec:mp4?'avc':'vp9',bitrate,
         process:captionPainter(clip,width,height),forceTranscode:true},
       audio:{codec:mp4?'aac':'opus',bitrate:160000,sampleRate:48000,numberOfChannels:2,forceTranscode:true,
-        process:audio&&level?audioEffect(m,level):undefined}
+        process:audio&&(level||volume!==100)?audioEffect(m,level,volume):undefined}
     });
     if(!conversion.isValid || !conversion.utilizedTracks.includes(video) ||
       (audio && !conversion.utilizedTracks.includes(audio)))
