@@ -1,6 +1,6 @@
 import { VideoDrive } from './video-drive.js?v=20261226-1';
-import { OneDriveFolder, videoLink } from './video-folder.js?v=20261226-1';
-import { seconds,stamp,renderClip,tempFile } from './video-editor.js?v=20261226-1';
+import { OneDriveFolder, videoLink, readLinks, readLinkFile, matchingPost } from './video-folder.js?v=20261226-2';
+import { seconds,stamp,renderClip,tempFile,safeName } from './video-editor.js?v=20261226-2';
 
 const markup = `
 <div class="v-admin" hidden>
@@ -14,10 +14,30 @@ const markup = `
     <div class="v-line">
       <select id="vProvider" aria-label="저장소"><option value="one">Microsoft OneDrive</option><option value="google">Google Drive</option></select>
       <button id="vConnect" class="btn-secondary">동기화 폴더 선택</button>
+      <button id="vLocal" class="btn-text">폴더 없이 내려받기</button>
+      <a id="vWeb" class="btn-secondary" target="_blank" rel="noopener noreferrer" href="https://onedrive.live.com/">OneDrive 웹 열기 ↗</a>
       <button id="vReload" class="btn-text" hidden>사용량 갱신</button>
       <button id="vSync" class="btn-text" hidden>단원 권한 동기화</button>
     </div>
     <p class="v-note" id="vHelp"></p>
+    <div id="vOneAuto">
+      <div class="v-line">
+        <label id="vAutoLabel" style="display:flex;align-items:center"><input type="checkbox" checked id="vAuto" style="width:auto">폴더에 저장 후 링크 자동 등록</label>
+        <button id="vCheckLinks" class="btn-text">연결 확인</button>
+        <button id="vImport" class="btn-secondary">OneDrive 링크 목록 불러오기</button>
+        <input id="vIndex" type="file" accept=".json" hidden>
+      </div>
+      <p class="v-note" id="vInfo" role="status"></p>
+      <div id="vPending"></div>
+      <div id="vImported"></div>
+      <details class="v-note"><summary>링크 연결 방법</summary>
+        <ol>
+          <li>OneDrive의 ‘교하성당 클래식기타반 연주영상’ 안에서 ‘편집본’만 승인 단원에게 ‘특정 사용자 · 보기’로 공유하세요. 단원 변경 시 권한도 조정하세요.</li>
+          <li>이 PC의 OneDrive-Links.cmd를 실행하고 같은 Microsoft 계정으로 로그인하세요. 연결 창과 이 페이지를 열어 두세요.</li>
+          <li>폴더를 연결하면 저장을 요청한 편집본만 동기화 후 자동 등록합니다. 폴더 없이 사용할 때는 업로드 후 상위 폴더의 khcg-onedrive-links.json을 불러와 곡을 선택하세요.</li>
+        </ol>
+      </details>
+    </div>
     <details id="vOnline" class="v-note">
       <summary>다른 PC의 용량을 쓰지 않고 OneDrive로 공유하기</summary>
       <ol>
@@ -43,7 +63,7 @@ const markup = `
         <li>원본을 열고 시작과 끝에서 각각 버튼을 누르세요. 시각을 직접 입력해도 됩니다.</li>
         <li>월례발표회와 발표 순서를 선택하거나 공연명, 연주자, 곡명을 적고 구간을 추가하세요. 다음 연주도 반복합니다.</li>
         <li>구간을 미리 보고 개별 또는 전체 저장을 누르세요. 1시간 기준 720p 약 1.2 GB, 1080p 약 2.3 GB입니다. 실제 크기는 영상에 따라 달라집니다.</li>
-        <li>OneDrive는 동기화 후 ‘링크 등록’이 필요합니다. Google Drive는 승인 단원에게 바로 게시합니다. 작업 중에는 탭을 닫지 마세요.</li>
+        <li>OneDrive는 PC 연결 프로그램으로 링크를 등록하거나 직접 입력할 수 있습니다. Google Drive는 승인 단원에게 바로 게시합니다. 작업 중에는 탭을 닫지 마세요.</li>
       </ol>
       편집 도구 <a href="https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz">Mediabunny 1.66.8 소스</a> · <a href="vendor/mediabunny/LICENSE">MPL 2.0</a>
     </details>
@@ -135,6 +155,9 @@ export function mount(root,app){
   const $=id=>root.querySelector('#v'+id), admin=app.isAdmin();
   const drive=new VideoDrive(app),one=new OneDriveFolder();
   const google=()=>$('Provider').value==='google';
+  const picker=typeof window.showDirectoryPicker==='function';
+  let downloadMode=!picker, disposed=false, syncing=false, linkFile, manualName;
+  const folderless=()=>!google() && downloadMode;
   const player=$('Player'), queue=[], urls=[];
   let source, sourceUrl, sourceTemp, preview, editing=-1, busy, editId, connectedFiles=[];
   let watching=new URL(location.href).searchParams.get('video');
@@ -239,50 +262,79 @@ export function mount(root,app){
     }
   }
   $('Search').oninput=library;
-  function openLink(v={},id=null){
+  function openLink(v={},id=null,file=null,name=null){
     if(!admin || busy)return;
     editId=id;
+    linkFile=file;
+    manualName=name;
     $('LinkTitle').value=v.title||'';
     $('LinkDate').value=v.date||app.today();
     $('LinkName').value=v.performer||'';
     $('LinkSong').value=v.song||'';
     $('Url').value=v.url||'';
-    $('Url').readOnly=!!v.driveId;
-    $('LinkHint').textContent=v.driveId?'목록 정보만 변경됩니다. 영상에 새긴 자막은 원본에서 다시 편집해 주세요.':
+    $('Url').readOnly=!!(v.driveId||v.oneDriveId);
+    $('Url').required=!file;
+    $('Url').closest('label').hidden=!!file;
+    $('Link').querySelector('[type=submit]').textContent=file&&!file.index?'자동 등록 요청':'목록에 저장';
+    $('LinkHint').textContent=file?file.name+(file.index?' · OneDrive 보기 주소를 확인했습니다.':' · 동기화가 확인되면 승인 단원에게 게시합니다.'):
+      $('Url').readOnly?'목록 정보만 변경됩니다. 영상에 새긴 자막은 원본에서 다시 편집해 주세요.':
       '동기화 완료 후 파일 공유에서 ‘특정 사용자 · 보기’로 단원에게 권한을 주고 링크를 붙여넣으세요. 공개 링크는 외부에서도 열립니다.';
     $('Link').hidden=false;
     $('Link').scrollIntoView({block:'center'});
-    $('Url').focus();
+    $(file?'LinkTitle':'Url').focus();
   }
   $('AddLink').onclick=()=>openLink();
   $('WebLink').onclick=()=>openLink();
   $('CancelLink').onclick=()=>$('Link').hidden=true;
   $('Link').onsubmit=async e=>{
     e.preventDefault();
-    if(busy||!app.isAdmin())return;
+    if(busy||syncing||!app.isAdmin())return;
     const ref=videoLink($('Url').value);
-    if(!ref) return status('OneDrive 또는 Google Drive의 동영상 파일 링크를 확인해 주세요.',true);
-    const v={title:$('LinkTitle').value.trim(),date:$('LinkDate').value,performer:$('LinkName').value.trim(),song:$('LinkSong').value.trim(),url:ref.url};
+    if(!ref && !linkFile) return status('OneDrive 또는 Google Drive의 동영상 파일 링크를 확인해 주세요.',true);
+    const v={title:$('LinkTitle').value.trim(),date:$('LinkDate').value,performer:$('LinkName').value.trim(),song:$('LinkSong').value.trim()};
     if(!v.title||!v.song||!v.performer)return status('공연명, 연주자와 곡명을 입력해 주세요.',true);
     const prior=app.videos()[editId];
     if(editId&&!prior)return status('이미 내려간 영상입니다.',true);
     if(!confirm('연주자의 동의와 보기 권한을 확인하셨나요? 승인 단원에게 이 링크를 게시합니다.'))return;
     try{
+      if(linkFile){
+        const file=linkFile;
+        if(google())return status('저장소를 OneDrive로 선택해 주세요.',true);
+        if(file.index && Math.abs(Date.now()-file.index.checkedAt)>420000)
+          return status('OneDrive 링크 목록을 다시 불러와 주세요.',true);
+        enqueue(file,v);
+        $('Link').hidden=true;
+        await syncLinks(file.index);
+        if(file.index && !waiting.some(f=>f.name===file.name))file.row.remove();
+        return;
+      }
+      v.url=ref.url;
+      if(!editId && Object.values(app.videos()).some(x=>x.url===v.url))return status('이미 등록한 링크입니다.',true);
       await app.save(editId||crypto.randomUUID(),{...(prior?.url===v.url?prior:{}),...v});
+      if(manualName)forget(manualName);
       $('Link').hidden=true;status('영상 목록에 저장했습니다.');
     }catch(e){report(e);}
   };
 
   function providerUI(){
-    const g=google(),connected=g?drive.connected:!!one.root;
+    const g=google(),connected=g?drive.connected:!!one.root&&!downloadMode;
+    $('OneAuto').hidden=g;
+    $('Web').hidden=g;
+    $('Local').hidden=g||!picker||downloadMode;
+    $('Connect').hidden=!g&&!picker;
+    $('Backup').hidden=folderless();
+    $('AutoLabel').hidden=downloadMode;
+    $('CheckLinks').hidden=!connected;
     $('Connect').textContent=g?(connected?'Google 계정 재연결':'Google Drive 연결'):(connected?'폴더 변경':'동기화 폴더 선택');
     $('Sync').hidden=!g||!connected;
     $('Online').hidden=g;
     $('Reload').hidden=!connected;
     $('Help').textContent=g?
       '운영자 Google 계정으로 연결하세요. 게시 시 전용 폴더에 승인 단원의 보기 권한을 설정합니다. 단원 변경 후 권한을 동기화하세요. 원본은 내 드라이브에 별도로 백업합니다.':
-      'PC OneDrive의 ‘교하성당 클래식기타반 연주영상’처럼 공유되지 않은 전용 폴더를 선택하세요. 동기화 완료 후 편집본에만 보기 권한을 지정하고 링크를 등록하세요.';
-    $('All').textContent=g?'전체 편집 후 단원에게 게시':'전체 편집 후 OneDrive 폴더에 저장';
+      downloadMode?(picker?'':'이 브라우저는 폴더 저장을 지원하지 않습니다. ')+
+      '① 편집본 내려받기 → ② OneDrive의 ‘편집본’에 올리기 → ③ 링크 목록 불러오기 또는 공유 링크 등록. 폴더에 바로 저장하려면 PC Edge 또는 Chrome을 사용하세요.':
+      'OneDrive 안의 ‘교하성당 클래식기타반 연주영상’을 선택하세요. 원본과 상위 폴더는 비공개로 두세요. 자동 등록은 PC 연결 프로그램이 필요합니다.';
+    $('All').textContent=g?'전체 편집 후 단원에게 게시':downloadMode?'전체 편집본 내려받기':'전체 편집 후 OneDrive 폴더에 저장';
     if(!connected){$('Quota').replaceChildren();$('Files').replaceChildren();}
   }
   const localKey=()=> 'khcg.video.'+app.user().uid;
@@ -292,6 +344,100 @@ export function mount(root,app){
   function recalled(name){
     try{return JSON.parse(sessionStorage.getItem(localKey()+name))||{};}catch{return {};}
   }
+  const owner=admin?app.user().uid:null;
+  const pendingKey='khcg.video.pending.'+owner;
+  let waiting=[];
+  if(admin){
+    try{
+      const saved=JSON.parse(localStorage.getItem(pendingKey));
+      if(Array.isArray(saved))waiting=saved.filter(f=>f?.name&&f.size&&f.performer&&f.song);
+    }catch{}
+  }
+  function showPending(){
+    const box=$('Pending');
+    box.replaceChildren();
+    if(!waiting.length)return;
+    box.append(el('strong','자동 등록 대기 '+waiting.length+'편'));
+    for(const f of waiting){
+      const cancel=button('대기 취소',()=>forget(f.name));
+      cancel.disabled=syncing;
+      box.append(item(f.performer+' · '+f.song,f.name,cancel));
+    }
+  }
+  function persist(){
+    try{
+      if(waiting.length)localStorage.setItem(pendingKey,JSON.stringify(waiting));
+      else localStorage.removeItem(pendingKey);
+    }catch{status('대기 목록을 이 기기에 저장하지 못했습니다. 등록이 끝날 때까지 탭을 열어 두세요.',true);}
+    showPending();
+  }
+  function forget(name){
+    waiting=waiting.filter(f=>f.name!==name);
+    persist();
+  }
+  function enqueue({name,size},{title,date,performer,song,start,end}){
+    const f={name,size,title,date,performer,song};
+    if(Number.isFinite(start)&&end>start)Object.assign(f,{start,duration:end-start});
+    waiting=waiting.filter(x=>x.name!==name);
+    waiting.push(f);
+    persist();
+  }
+  const mayPublish=()=>admin&&!disposed&&app.isAdmin()&&app.user()?.uid===owner;
+  const seen=post=>app.videos()[post.key]||Object.values(app.videos()).some(v=>v.url===post.data.url||v.oneDriveId===post.data.oneDriveId);
+  async function syncLinks(index){
+    if(syncing||!mayPublish()||google()||(!index&&(!one.root||downloadMode)))return;
+    syncing=true;
+    const info=$('Info');
+    try{
+      index??=await readLinks(one.root);
+      if(index.state!=='ready'){
+        info.textContent={
+          private:'편집본 폴더를 승인 단원에게 특정 사용자 · 보기로 공유하세요.',
+          review:'편집본 폴더의 공개 링크 또는 편집 권한을 확인하세요. 자동 등록을 보류했습니다.',
+          offline:'OneDrive-Links.cmd를 실행하고 로그인하세요. 최신 링크 목록이 필요합니다.'
+        }[index.state];
+        return;
+      }
+      let count=0;
+      for(const f of [...waiting]){
+        const post=matchingPost(index,f);
+        if(!post||!waiting.includes(f)||!mayPublish()||google())continue;
+        if(!seen(post)){
+          showPending();
+          await app.save(post.key,post.data);
+          count++;
+        }
+        forget(f.name);
+      }
+      info.textContent='OneDrive 주소 '+index.links.size+'개 확인'+(waiting.length?' · 동기화 대기 중':'');
+      if(count)status('승인 단원용 영상 '+count+'편을 등록했습니다.');
+    }catch{
+      info.textContent='링크 확인 또는 게시에 실패했습니다. 폴더 연결과 로그인 상태를 확인해 주세요. 대기 목록은 유지됩니다.';
+    }finally{syncing=false;showPending();}
+  }
+  const timer=admin?setInterval(()=>{if(waiting.length&&!busy)syncLinks();},8000):null;
+  showPending();
+  $('CheckLinks').onclick=()=>syncLinks();
+  $('Import').onclick=()=>$('Index').click();
+  $('Index').onchange=async()=>{
+    const file=$('Index').files[0], box=$('Imported');
+    $('Index').value='';
+    if(!file||!mayPublish())return;
+    box.replaceChildren();
+    try{
+      const index=await readLinkFile(file);
+      await syncLinks(index);
+      if(index.state!=='ready'||!mayPublish())return;
+      for(const f of index.links.values()){
+        if(Object.values(app.videos()).some(v=>v.oneDriveId===f.id||v.url===f.url))continue;
+        const match=queue.find(c=>safeName(c.date+' '+c.performer+' - '+c.song)===f.name.replace(/\.[^.]+$/,''));
+        const data=match||recalled(f.name);
+        const row=item(f.name,bytes(f.size),button('등록하기',()=>openLink(data,null,{...f,index,row})));
+        box.append(row);
+      }
+      if(!box.childElementCount)box.append(el('p','새로 등록할 편집본이 없습니다.','v-note'));
+    }catch{status('전용 폴더의 khcg-onedrive-links.json 파일을 선택하세요.',true);}
+  };
   async function storage(){
     const g=google();
     const {files,quota}=g?await drive.status():{files:await one.files()};
@@ -316,21 +462,37 @@ export function mount(root,app){
           await storage();
           status('휴지통으로 이동했습니다. 용량은 Drive 휴지통을 비운 뒤 확보됩니다.');
         })));
-      }else if(!original)actions.push(button('링크 등록',()=>openLink(recalled(file.name))));
+      }else if(!original && /\.(mp4|webm|mov|m4v)$/i.test(file.name)){
+        actions.push(button('자동 등록',()=>openLink(recalled(file.name),null,file)),
+          button('링크 등록',()=>openLink(recalled(file.name),null,null,file.name)));
+      }
       box.append(item(file.name,(original?'원본':'편집본')+' · '+bytes(file.size),...actions));
     }
     if(!g) box.append(el('p','이 폴더의 파일 합계입니다. OneDrive 전체 잔여 용량은 웹에서 확인하세요.','v-note'),
       link('OneDrive에서 권한·용량 관리 ↗','https://onedrive.live.com/'));
   }
   $('Provider').onchange=()=>{
+    $('Link').hidden=true;
     providerUI();
     $('Files').replaceChildren();$('Quota').replaceChildren();
-    if(google()?drive.connected:one.root)task(storage);
+    if(google()?drive.connected:one.root&&!downloadMode)task(storage);
     renderQueue();
   };
+  $('Local').onclick=()=>{downloadMode=true;providerUI();renderQueue();status('구간별 또는 전체 내려받기를 선택하세요.');};
   $('Connect').onclick=()=>task(async()=>{
-    if(google())await drive.connect();else await one.connect();
+    if(google())await drive.connect();
+    else{
+      try{await one.connect();}
+      catch(e){
+        if(e.name==='AbortError')throw e;
+        if(!['SecurityError','NotAllowedError','NotSupportedError','TypeError'].includes(e.name))throw e;
+        downloadMode=true;renderQueue();
+        throw Error('폴더에 쓸 수 없어 내려받기로 전환했습니다. 구간은 그대로 유지됩니다.');
+      }
+      downloadMode=false;renderQueue();
+    }
     await storage();status('저장소가 연결되었습니다.');
+    if(!google())await syncLinks();
   });
   $('Reload').onclick=()=>task(storage);
   $('Sync').onclick=()=>task(async()=>{
@@ -522,15 +684,16 @@ export function mount(root,app){
       duration+=c.end-c.start;
       const tools=[button('미리보기',()=>playCut(c)),button('수정',()=>editCut(i)),
         button('제외',()=>{queue.splice(i,1);saveDraft();newCut(0);renderQueue();}),
-        button('내려받기',()=>run([c],true)),button(google()?'게시':'폴더에 저장',()=>run([c]),'btn-secondary')];
-      if(c.saved?.one)tools.push(button('링크 등록',()=>openLink(c)));
+        button('내려받기',()=>run([c],true),folderless()?'btn-secondary':'btn-text')];
+      if(!folderless())tools.push(button(google()?'게시':'폴더에 저장',()=>run([c]),'btn-secondary'));
+      if(c.saved?.one)tools.push(button('링크 등록',()=>openLink(c,null,null,c.saved.one)));
       const label=[stamp(c.start)+' – '+stamp(c.end),c.saved?.one,c.saved?.google].filter(Boolean).join(' · ');
       $('Cuts').append(item((i+1)+'. '+c.performer+' · '+c.song,label,...tools));
     });
     $('Estimate').textContent='총 '+stamp(duration)+' · 예상 '+bytes(duration*($('Quality').value==='720'?2660000:5160000)/8)+' · 페이지를 닫기 전에 저장하세요.';
   }
   $('Quality').onchange=renderQueue;
-  $('All').onclick=()=>run(queue);
+  $('All').onclick=()=>run(queue,folderless());
 
   function run(cuts,local=false){
     return task(async(progress,signal)=>{
@@ -541,7 +704,8 @@ export function mount(root,app){
       if(!batch.length)throw Error('이미 이 저장소에 저장했습니다. 다른 편집본이 필요하면 구간을 수정해 주세요.');
       if(!local && !confirm(g?
         '연주자의 동의를 확인하셨나요? 전용 폴더의 보기 권한을 승인 단원과 동기화하고 편집본 '+batch.length+'편을 게시합니다.':
-        'OneDrive의 '+one.root.name+' 폴더에 편집본 '+batch.length+'편을 저장할까요? 저장 후에는 동기화와 링크 등록이 필요합니다.')) return;
+        'OneDrive의 '+one.root.name+' 폴더에 편집본 '+batch.length+'편을 저장할까요? 연주자의 동의와 폴더 공유 대상을 확인하세요.'+
+        ($('Auto').checked?' 동기화와 PC 연결 확인 후 승인 단원에게 자동 게시합니다.':' 링크는 직접 등록하세요.'))) return;
       player.pause();
       const folder=!local && g?await drive.synchronize(true):null;
       let i=0;
@@ -552,6 +716,7 @@ export function mount(root,app){
         const temp=await renderClip(source,c,Number($('Quality').value),p=>progress(step+' 편집 중',p),signal);
         const file=temp.file;
         if(local){
+          rememberFile(file.name,c);
           const url=URL.createObjectURL(file);
           urls.push({url,remove:temp.remove});
           const a=link('↓ '+file.name+' · '+bytes(file.size),url);a.download=file.name;
@@ -560,7 +725,7 @@ export function mount(root,app){
             button('업로드 후 링크 등록',()=>openLink(c)));
           $('Downloads').append(row);
           a.click();
-          status('편집본을 만들었습니다. 웹 게시 시 파일을 OneDrive에 업로드한 뒤 해당 보기 링크를 등록하세요.');
+          status('편집본 '+i+'편을 만들었습니다. 다운로드되지 않은 파일은 위 파일명을 누르세요. OneDrive의 편집본에 올린 뒤 링크를 등록하세요.');
           continue;
         }
         try{
@@ -579,12 +744,15 @@ export function mount(root,app){
             const name=await one.write(file,false,show,signal);
             rememberFile(name,c);
             c.saved={...c.saved,one:name};
+            if($('Auto').checked)enqueue({name,size:file.size},c);
           }
         }finally{await temp.remove();}
       }
       if(!local){
         await storage();
-        status(g?'게시 완료 · Drive에서 재생을 준비하는 동안 잠시 기다려 주세요.':'PC 폴더에 저장했습니다. OneDrive 동기화 완료 후 편집본의 보기 링크를 등록하세요.');
+        status(g?'게시 완료 · Drive에서 재생을 준비하는 동안 잠시 기다려 주세요.':
+          $('Auto').checked?'PC에 저장했습니다. 저장 공간에서 자동 등록 상태를 확인하세요.':'PC에 저장했습니다. 동기화 후 보기 링크를 등록하세요.');
+        if(!g && $('Auto').checked)await syncLinks();
       }
     }).finally(renderQueue);
   }
@@ -601,6 +769,7 @@ export function mount(root,app){
     }
   }
   function dispose(){
+    disposed=true;clearInterval(timer);
     busy?.abort();drive.disconnect();pause();release();
     for(const f of urls){URL.revokeObjectURL(f.url);f.remove();}
     window.removeEventListener('beforeunload',beforeLeave);

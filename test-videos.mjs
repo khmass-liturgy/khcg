@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { seconds, stamp, safeName } from './video-editor.js';
-import { videoLink } from './video-folder.js';
+import { videoLink, readLinks, matchingPost } from './video-folder.js';
 import { VideoDrive, sendChunks } from './video-drive.js';
 
 test('long recordings, fractional times and invalid minute values',()=>{
@@ -18,6 +18,25 @@ test('accept only HTTPS links at supported storage hosts',()=>{
   assert.equal(videoLink('https://drive.google.com/file/d/abc/view').provider,'Google Drive');
   for(const u of ['http://1drv.ms/v/1','https://1drv.ms.fake.com/path','javascript:alert(1)',
     'https://test@1drv.ms/x','https://drive.google.com/drive/folders/abc'])assert.equal(videoLink(u),null);
+});
+
+test('OneDrive imports only a requested clip from a fresh, view-only index',async()=>{
+  const entry={name:'가.mp4',id:'AB!123',size:300,url:'https://onedrive.live.com/?id=AB!123'};
+  const request={name:entry.name,size:300,performer:'연주자',song:'연습곡',title:'발표회',date:'2026-12-25'};
+  const now=1e9;
+  const read=(change={})=>readLinks({getFileHandle:async()=>({getFile:async()=>new Blob([JSON.stringify({
+    version:1,state:'ready',checkedAt:now,files:[entry],...change
+  })])})},now);
+  const index=await read();
+  assert.equal(matchingPost(index,request).key,'one-AB_b123');
+  assert.equal(matchingPost(index,request).data.url,entry.url);
+  assert.equal(matchingPost(index,{...request,size:100}),null);
+  assert.equal(matchingPost(index,{...request,name:'나.mp4'}),null);
+  for(const change of [{state:'private'},{state:'review'},{checkedAt:now-500000},{version:0}])
+    assert.equal(matchingPost(await read(change),request),null);
+  for(const patch of [{id:undefined},{id:'x/y'},{url:entry.url+'&authkey=private'},
+    {url:'https://fake.example/video'},{url:'https://drive.google.com/file/d/x/view'}])
+    assert.equal(matchingPost(await read({files:[{...entry,...patch}]}),request),null);
 });
 
 test('uninterrupted folder permissions, removal before granting, no public or email invites',async()=>{

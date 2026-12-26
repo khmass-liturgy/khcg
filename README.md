@@ -19,6 +19,14 @@ OneDrive가 1TB라면 원본과 단원용 편집본을 보관하고, 다른 PC�
 - **단원 변경 시** Google Drive는 단원 권한 동기화를 실행하고, OneDrive와 직접 등록한 링크는 해당 저장소에서 권한을 갱신합니다. 목록에서 내리기는 홈페이지에서만 적용됩니다. Google Drive 파일을 휴지통으로 옮기는 작업은 별도입니다.
 - **용량 관리**는 중복 백업을 피하고 공유용은 720p부터 사용합니다. 1시간 기준 720p 약 1.2GB, 1080p 약 2.3GB입니다. 실제 파일 크기는 내용과 인코더에 따라 달라집니다. 저장 공간 관리에서 큰 파일부터 확인하고 보존할 원본은 별도로 백업합니다.
 
+### OneDrive 링크 자동 등록
+
+1. Windows 개인 OneDrive 바로 아래에 **교하성당 클래식기타반 연주영상** 폴더와 그 안의 **원본**, **편집본** 폴더를 만듭니다. 상위 폴더와 원본은 비공개로 유지하고 편집본만 승인 단원에게 **특정 사용자 · 보기**로 공유합니다. 이 폴더의 영상은 홈페이지에 게시하기 전에도 폴더 접근자가 볼 수 있습니다. 단원 변경 시 공유 대상을 직접 갱신합니다.
+2. PC에서 `onedrive-links.ps1`을 실행합니다. 이 PC에는 같은 폴더에 모듈을 준비한 `OneDrive-Links.cmd` 실행 파일이 있습니다. 다른 PC는 PowerShell에서 `Install-Module Microsoft.Graph.Authentication -RequiredVersion 2.42.0 -Scope CurrentUser`로 준비한 뒤 `.\onedrive-links.ps1`을 실행합니다. OneDrive와 같은 개인 계정으로 로그인합니다. 요청하는 [Files.Read](https://learn.microsoft.com/en-us/graph/api/driveitem-list-permissions?view=graph-rest-1.0) 권한은 사용자 파일 전체를 읽을 수 있습니다. 프로그램은 편집본 폴더의 권한 및 파일 정보만 조회하며 동영상 내용과 원본을 읽거나 공유 권한을 변경하지 않습니다.
+3. PC Chrome 또는 Edge에서 **동기화 폴더 선택**으로 상위 폴더를 연결합니다. **폴더에 저장 후 링크 자동 등록**을 켜고 게시에 동의한 편집본을 저장합니다. 기존 파일은 저장 공간 관리에서 **자동 등록**으로 선택합니다. PC 프로그램과 연주 영상 탭을 열어 두세요. 등록 대기는 운영자별로 이 브라우저에 저장되며 취소할 수 있습니다. 다시 열면 폴더를 다시 연결합니다.
+4. PC 프로그램은 15초마다 목록을 확인하고 변경 시 또는 5분마다 상위 폴더의 `khcg-onedrive-links.json`을 갱신합니다. 폴더에 읽기 공유가 있고 공개·편집 권한이 검출되지 않으며 요청한 파일명과 크기가 일치하면 [OneDrive 파일 보기 주소](https://learn.microsoft.com/en-us/graph/api/resources/driveitem?view=graph-rest-1.0)를 등록합니다. 단원별 권한이나 개별 파일의 별도 공유 설정까지 대조하지 않으므로 운영자가 확인하세요. 연결 프로그램은 Ctrl+C 또는 4시간 후 종료됩니다.
+5. **Brave 등 폴더 선택이 없는 경우**에는 **전체 편집본 내려받기**를 누릅니다. 여러 다운로드가 차단되면 만들어진 파일명을 각각 누릅니다. 편집본 폴더로 옮기거나 웹에 올린 뒤 **OneDrive 링크 목록 불러오기**에서 상위 폴더의 JSON을 선택하고 필요한 곡만 등록합니다. PC 프로그램 없이도 각 편집본의 보기 주소를 **공유 링크 등록**에 붙여 넣을 수 있습니다.
+
 ### 구현 및 검증
 
 브라우저 편집 모듈은 [Mediabunny](https://mediabunny.dev/guide/converting-media-files) 1.66.8의 배포본을 수정 없이 제공합니다. [MPL 2.0](vendor/mediabunny/LICENSE) · [동일 버전 원본 소스와 배포 파일](https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz). 프로젝트에 영상 파일을 커밋하지 않습니다. Node.js 24에서 `node --test test-videos.mjs`로 시각, 링크 검증, 권한 갱신, 분할 업로드 오류 처리와 취소를 검사합니다.
