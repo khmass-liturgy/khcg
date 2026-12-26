@@ -448,6 +448,28 @@
 
 
   /* ---------- 독학아카데미 ---------- */
+  #beginner{margin-top:16px}
+  #beginner [hidden]{display:none!important}
+  #beginner h3{display:flex;align-items:baseline;gap:10px;font-size:21px}
+  #beginner h3 span,#beginner li span,#beginner summary span{color:var(--ink-soft);font:500 12px/1.5 var(--sans,sans-serif)}
+  #beginnerSources,.beginner-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
+  #beginnerSources a{background:var(--gold-soft);color:var(--wood-dark);border-radius:8px;padding:7px 10px;font-size:13px;font-weight:700}
+  .beginner-tools :is(input,select){min-width:0;width:auto;max-width:100%;font-size:14px;padding:9px;border:1px solid var(--paper-line);border-radius:8px;background:white;color:var(--ink)}
+  .beginner-tools input{flex:1 1 220px}
+  .beginner-tools select{flex:1 0 145px}
+  #beginnerResult{font-size:13px;color:var(--wood);font-weight:700}
+  #beginner details{border-top:1px solid var(--paper-line)}
+  #beginner summary{cursor:pointer;padding:13px 0;color:var(--wood-dark);font-size:15px}
+  #beginner summary span{float:right;padding:2px 8px;border-radius:8px;background:var(--bg)}
+  #beginner details[open] summary{padding-bottom:2px}
+  #beginner .beginner-goal{font-size:13px;margin:0 0 10px 17px}
+  #beginner ol{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:10px;padding:0;margin:0 0 14px}
+  #beginner li{background:var(--bg);padding:12px 14px;border-radius:10px;overflow-wrap:anywhere}
+  #beginner li a{display:block;font-weight:700;color:var(--wood-dark);font-size:15px}
+  #beginner li a::before{content:"▶";color:var(--wood);font-size:11px;margin-right:6px}
+  #beginner li p{font-size:13.5px;line-height:1.6;margin:6px 0 0;color:var(--ink);word-break:keep-all}
+  #beginner li p::before{content:"연습 팁";color:var(--status-done);font-weight:700;font-size:12px;margin-right:6px}
+  @media(max-width:570px){.beginner-tools input{flex-basis:100%}#beginnerSources a{flex:1 0 44%;text-align:center}}
   .intro-hero{ background:linear-gradient(135deg,var(--wood-dark),var(--wood)); color:#fff; border-radius:var(--radius); padding:24px 22px; box-shadow:var(--shadow); margin-bottom:16px; }
   .intro-hero h2{ color:#fff; font-size:24px; }
   .intro-hero p{ margin:6px 0 0; color:var(--gold-soft); font-size:14px; }
@@ -847,13 +869,27 @@
   <section id="tab-intro">
     <div class="intro-hero">
       <h2>🎸 클래식기타 독학 아카데미</h2>
-      <p>입문부터 중급 진입까지 · 10강 온라인 자기주도 학습 프로그램</p>
+      <p>주제별 초급강좌 35강 · 입문부터 중급 준비까지 10강 독학 과정</p>
     </div>
-    <p style="font-size:14px;color:var(--ink-soft);margin:0 0 16px;">클래식기타를 처음 잡는 사람도 선생님 없이 동영상 시청 → 따라 연주하기 → 반복 연습 → 자가평가 → 다음 강좌 순서로 공부할 수 있는 교육 시스템으로 구성했습니다.</p>
+    <div class="intro-box" id="beginner">
+      <h3>초급강좌 <span>초보기타4U · 7개 주제</span></h3>
+      <p>처음이라면 아래 재생목록을 순서대로 열어 보세요. 연습하다 막히는 부분이 있다면 주제나 곡명으로 찾아보세요.</p>
+      <div id="beginnerSources" aria-label="유튜브 원본 재생목록"></div>
+      <div class="beginner-tools">
+        <input id="beginnerSearch" type="search" placeholder="곡명·주법 검색 (예: 로망스, 세하)" aria-label="초급강좌 검색">
+        <select id="beginnerCourse" aria-label="초급강좌 과정 선택"><option value="">전체 과정</option></select>
+        <button class="btn-text" type="button" id="beginnerReset">초기화</button>
+      </div>
+      <p id="beginnerResult" role="status"></p>
+      <div id="beginnerTopics"></div>
+      <p class="intro-note">강의 제목을 누르면 유튜브에서 열립니다. 연습 팁은 강의 제목과 과정 소개를 바탕으로 기타반에서 연습할 때 참고하도록 작성했습니다.</p>
+    </div>
+    <script src="beginner.js?v=20261227-1" defer></script>
+    <h2>10강 독학 과정</h2>
 
     <div class="intro-box">
       <h3>🈶 동영상 한글 자막으로 보는 방법</h3>
-      <p>대부분의 영상이 영어 강좌이므로, 유튜브의 자동 번역 자막을 켜서 보세요.</p>
+      <p>아래 10강의 영어 영상은 유튜브에서 자동 번역 자막을 켜서 보세요.</p>
       <p><b>컴퓨터</b></p>
       <ol style="margin:4px 0 8px;padding-left:20px;font-size:14px;color:var(--ink-soft);line-height:1.7;">
         <li>영상 재생 화면 오른쪽 아래의 <b>자막(CC)</b> 버튼을 눌러 자막을 켭니다.</li>
@@ -937,7 +973,7 @@
 </div>
 
 <footer class="app-footer">
-  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.26-8</span>
+  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.27-1</span>
 </footer>
 
 <!-- ===================== 악보 모달 ===================== -->
