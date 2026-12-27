@@ -44,8 +44,8 @@ for(let i=0;i<25;i++){
   data.recentChanges.scores["s"+i] = {at:at+i};
 }
 const rows = ctx.newsItems(data,state);
-assert.equal(rows.length,20);
+assert.equal(rows.length,27); // All 25 updates plus the two course announcements.
 assert.equal(rows[0].id,"s24");
-assert.equal(rows.at(-1).id,"s5");
-assert(rows.every(r=>r.kind==="scores"));
+assert.equal(rows[24].id,"s0");
+assert(!rows.some(r=>r.kind==="videos"));
 console.log("KHCG_RECENT_NEWS_OK");

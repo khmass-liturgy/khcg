@@ -222,11 +222,12 @@
     gap:4px 12px; padding:12px 16px 0; font-size:13px; color:var(--ink-soft); overflow-wrap:anywhere; }
   @media print{ .account-bar{ display:none; } }
   .news{ margin:14px 0 0; border:1px solid var(--paper-line); border-radius:var(--radius); background:#fffdf8; overflow:hidden; }
-  .news-head{ display:flex; gap:9px; align-items:center; background:#f4ebda; padding:8px 16px; min-height:42px; }
-  .news-head h2{ font:700 16px var(--serif); margin:0; }
-  .news-head span{ color:var(--status-done); font-size:12px; font-weight:700; }
   .news button{ cursor:pointer; background:transparent; }
-  .news-head button{ border:none; margin-left:auto; color:var(--wood); padding:5px 0 5px 10px; font-size:13px; }
+  .news .news-head{ width:100%; display:flex; gap:9px; align-items:center; flex-wrap:wrap; border:none;
+    background:#f4ebda; padding:8px 16px; min-height:46px; color:var(--wood-dark); font:700 16px var(--serif); }
+  .news-head:focus-visible{ outline-offset:-3px; }
+  #newsCount{ color:var(--status-done); font:700 12px var(--sans); }
+  #newsAction{ margin-left:auto; color:var(--wood); font:500 13px var(--sans); }
   .news-row{ display:grid; width:100%; grid-template-columns:6px 42px 86px minmax(0,1fr) auto 10px; gap:10px;
     align-items:center; padding:10px 16px; font-size:14px; text-align:left; color:var(--ink); border:none; border-top:1px solid var(--paper-line); }
   .news-row:hover,.news-row:focus-visible{ background:#fbf4e4; }
@@ -241,7 +242,7 @@
   #beginner,.news-focus{ scroll-margin-top:105px; }
   .news-focus{ outline:3px solid var(--gold); outline-offset:3px; }
   @media(max-width:640px){
-    .news-head{ padding:6px 12px; }
+    .news .news-head{ padding:6px 12px; gap:6px; }
     .news-row{ grid-template-columns:6px 38px 1fr auto 8px; gap:3px 7px; padding:8px 12px; }
     .news-row strong{ grid-area:2/2/3/5; }
     .news-row:after{ grid-area:1/5/3/6; }
@@ -770,12 +771,14 @@
 
 <div class="wrap">
 <aside class="news" id="recentNews" aria-labelledby="newsHeading" hidden>
-  <div class="news-head">
-    <h2 id="newsHeading">최근 소식</h2>
-    <span id="newsCount" aria-live="polite"></span>
-    <button type="button" id="newsToggle" aria-expanded="false" aria-controls="newsList" hidden></button>
-  </div>
-  <div id="newsList"></div>
+  <h2>
+    <button type="button" class="news-head" id="newsToggle" aria-expanded="false" aria-controls="newsList">
+      <span id="newsHeading">최근 소식</span>
+      <span id="newsCount" aria-live="polite"></span>
+      <span id="newsAction">전체 펼치기 ↓</span>
+    </button>
+  </h2>
+  <div id="newsList" hidden></div>
 </aside>
 <main>
 
@@ -1047,7 +1050,7 @@
 </div>
 
 <footer class="app-footer">
-  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.28-2</span>
+  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.28-3</span>
 </footer>
 
 <!-- ===================== 악보 모달 ===================== -->
@@ -2116,7 +2119,7 @@
       var v = entry[1];
       if(v?.url) add("videos", entry[0], "연주 영상", [v.performer,v.song].filter(Boolean).join(" · ") || v.title);
     });
-    return rows.sort(function(a,b){return b.at - a.at || String(a.title).localeCompare(String(b.title),"ko");}).slice(0,20);
+    return rows.sort(function(a,b){return b.at - a.at || String(a.title).localeCompare(String(b.title),"ko");});
   }
 
   var newsList = document.getElementById("newsList");
@@ -2124,10 +2127,12 @@
   var newsExpanded = false;
   var readNews = null;
   function newsStorageKey(){ return "khcg-news-read:" + googleUser.uid; }
+  function newsExpandedKey(){ return "khcg-news-expanded:" + googleUser.uid; }
   function newsKey(row){ return row.kind + "/" + (row.id || "") + "/" + row.at; }
   function renderNews(){
     if(!googleUser || !dataLoaded) return;
     if(!readNews){
+      try{ newsExpanded = localStorage.getItem(newsExpandedKey()) === "true"; }catch(_){}
       try{ readNews = new Set(JSON.parse(localStorage.getItem(newsStorageKey()) || "[]")); }
       catch(_){ readNews = new Set(); }
     }
@@ -2135,10 +2140,11 @@
     var unread = rows.filter(function(row){ return !readNews.has(newsKey(row)); }).length;
     document.getElementById("recentNews").hidden = !rows.length;
     document.getElementById("newsCount").textContent = unread ? "안 읽음 " + unread : "";
-    newsToggle.hidden = rows.length <= 3;
     newsToggle.setAttribute("aria-expanded", String(newsExpanded));
-    newsToggle.textContent = newsExpanded ? "접기 ↑" : "최근 " + rows.length + "건 보기 ↓";
-    newsList.innerHTML = rows.slice(0, newsExpanded ? rows.length : 3).map(function(row){
+    document.getElementById("newsAction").textContent = newsExpanded ? "전체 접기 ↑" : "전체 펼치기 ↓";
+    newsList.hidden = !newsExpanded;
+    if(!newsExpanded){ newsList.replaceChildren(); return; }
+    newsList.innerHTML = rows.map(function(row){
       var key = newsKey(row);
       var fresh = !readNews.has(key);
       var date = new Date(row.at + 9*3600000).toISOString().slice(0,row.dateOnly ? 10 : 16).replace("T"," ").replace(/-/g,".");
@@ -2180,6 +2186,7 @@
   }
   newsToggle.addEventListener("click", function(){
     newsExpanded = !newsExpanded;
+    try{ localStorage.setItem(newsExpandedKey(), String(newsExpanded)); }catch(_){}
     renderNews();
   });
   newsList.addEventListener("click", function(e){
@@ -2191,7 +2198,6 @@
     readNews.add(newsKey(row));
     try{ localStorage.setItem(newsStorageKey(), JSON.stringify(rows.map(newsKey).filter(function(key){return readNews.has(key);}))); }
     catch(_){}
-    newsExpanded = false;
     renderNews();
     openNews(row);
   });
