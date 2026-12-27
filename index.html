@@ -867,8 +867,8 @@
     <div class="section-head">
       <h2>초급과정 교육시스템</h2>
     </div>
-    <p style="font-size:13.5px;color:var(--ink-soft);margin:-8px 0 16px;">이 화면 안에서 초급과정 학습 자료를 바로 확인할 수 있습니다.</p>
-    <iframe id="trainingFrame" class="training-frame" title="초급과정 교육시스템" data-src="https://khmass-liturgy.github.io/cg/" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+    <p style="font-size:13.5px;color:var(--ink-soft);margin:-8px 0 16px;">홈페이지에서 승인된 계정으로 바로 연결됩니다. ‘오늘’에서 연습 시간을 기록하고 ‘레퍼토리’에서 내 곡을 관리하세요.</p>
+    <iframe id="trainingFrame" class="training-frame" title="초급과정 교육시스템" data-src="https://khmass-liturgy.github.io/cg/?v=20261228-1" loading="lazy" referrerpolicy="strict-origin-when-cross-origin"></iframe>
   </section>
 
   <!-- ===================== 독학아카데미 ===================== -->
@@ -980,7 +980,7 @@
 </div>
 
 <footer class="app-footer">
-  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.27-2</span>
+  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.28-1</span>
 </footer>
 
 <!-- ===================== 악보 모달 ===================== -->
@@ -2043,6 +2043,9 @@
         if(trainingFrame && !trainingFrame.dataset.loaded){
           trainingFrame.src = trainingFrame.dataset.src;
           trainingFrame.dataset.loaded = "true";
+        }
+        if(trainingFrame && window.innerWidth <= 640){
+          trainingFrame.scrollIntoView({block:"center",behavior:"instant"});
         }
       }
     });
@@ -4164,6 +4167,13 @@
   showLogin("로그인 상태를 확인하고 있습니다…", false);
 
   function logoutWhenSaved(){
+    var training = document.getElementById("trainingFrame");
+    if(training && training.dataset.loaded){
+      try {
+        if(training.contentWindow.hasPendingPracticeSave?.() &&
+           !confirm("저장되지 않은 연습 기록이 있습니다. 저장을 기다리려면 취소하세요. 지금 로그아웃할까요?")) return;
+      } catch (_) { /* The course can be unavailable while the homepage still allows logout. */ }
+    }
     if(saveDebounceTimer || saveInFlight || Object.keys(pendingWrites).length){
       flushSaveState();
       alert("저장이 완료된 뒤 로그아웃해주세요.");
