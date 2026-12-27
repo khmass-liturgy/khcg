@@ -996,5 +996,5 @@ export function mount(root,app){
   }
   root.querySelector('.v-admin').hidden=!admin;
   providerUI();refresh();
-  return {refresh,pause,dispose};
+  return {refresh,pause,dispose,view};
 }
