@@ -281,6 +281,10 @@
     gap:12px; flex-wrap:wrap; margin-bottom:16px;
   }
   .section-head h2{ font-size:21px; }
+  #tab-scores .section-head,.score-tools{flex-wrap:wrap}
+  .score-tools{display:flex;gap:8px;align-items:center}
+  .score-tools a{text-decoration:none}
+  @media print{.score-tools{display:none}}
   .section-head .count{ font-size:13px; color:var(--ink-faint); font-weight:400; margin-left:6px; }
 
   .toolbar{
@@ -786,7 +790,8 @@
   <section id="tab-scores" class="active">
     <div class="section-head">
       <h2>악보함 <span class="count" id="scoreCount"></span></h2>
-      <div style="display:flex; gap:8px;">
+      <div class="score-tools">
+        <a class="btn-secondary" id="sharedLibrary" href="https://khmass-liturgy.github.io/c-repo/khcg.html?library=1" target="_blank" rel="noopener noreferrer">악보자료실 ↗</a>
         <button class="btn-secondary" id="printBtn" type="button">🖨 인쇄용 목록</button>
         <button class="btn-primary" id="addScoreBtn" type="button">+ 새 악보 추가</button>
       </div>
@@ -1050,7 +1055,7 @@
 </div>
 
 <footer class="app-footer">
-  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.28-3</span>
+  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.28-4</span>
 </footer>
 
 <!-- ===================== 악보 모달 ===================== -->
@@ -2541,15 +2546,18 @@
   }
 
   function isTrustedCRepoScoreMessage(event){
-    return event.origin === window.location.origin && event.data && event.data.type === "c-repo-score-selected";
+    return isAdminUser() && cRepoScorePickerWindow && event.source === cRepoScorePickerWindow &&
+      document.getElementById("scoreModalOverlay").classList.contains("open") &&
+      event.origin === window.location.origin && event.data && event.data.type === "c-repo-score-selected";
   }
 
   window.addEventListener("message", function(event){
     if(!isTrustedCRepoScoreMessage(event)) return;
     var selection = event.data;
     var link = String(selection.scoreLink || "");
-    if(!/^https:\/\/khmass-liturgy\.github\.io\/c-repo\//.test(link)) return;
-    document.getElementById("scoreTitle").value = String(selection.title || selection.fileName || "").replace(/\.[^.]+$/, "");
+    if(!/^https:\/\/khmass-liturgy\.github\.io\/c-repo\/khcg\.html\?share=[a-f0-9-]{36}$/.test(link)) return;
+    var title = document.getElementById("scoreTitle");
+    if(!title.value.trim()) title.value = String(selection.title || selection.fileName || "").replace(/\.(pdf|png|jpe?g|webp)$/i, "");
     document.getElementById("scoreLink").value = link;
     var status = document.getElementById("cRepoScorePickerStatus");
     if(status) status.textContent = "✓ " + (selection.fileName || selection.title || "악보") + " 연결됨";
