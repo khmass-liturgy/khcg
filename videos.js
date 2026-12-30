@@ -15,6 +15,12 @@ export function videoCategory(v){
   if(/연주회|공연|음악회|발표회|콘서트/.test(title))return '기타 연주회';
   return '기타';
 }
+export function compareVideoOrder([idA,a],[idB,b]){
+  const aHas=Number.isFinite(a.createdAt),bHas=Number.isFinite(b.createdAt);
+  if(aHas&&bHas)return a.createdAt-b.createdAt||String(idA).localeCompare(String(idB));
+  if(aHas!==bHas)return aHas?1:-1;
+  return b.date.localeCompare(a.date)||(a.start||0)-(b.start||0)||String(idA).localeCompare(String(idB));
+}
 const markup = `
 <div class="v-admin" hidden>
   <div class="v-tools">
@@ -171,7 +177,8 @@ const markup = `
   <label>연주자<select id="vFilterPlayer"></select></label>
   <label>검색<input type="search" id="vSearch" aria-label="영상 검색" placeholder="곡명 · 연주자 · 공연명"></label>
 </div>
-<div id="vLibrary"></div>`;
+<div id="vLibrary"></div>
+<button id="vMore" type="button" class="btn-secondary" hidden>영상 더 보기</button>`;
 
 const bytes=n=> n>=1e9?(n/1e9).toFixed(2)+' GB':(n/1e6).toFixed(1)+' MB';
 const sum=items=>items.reduce((a,x)=>a+Number(x.size||0),0);
@@ -210,6 +217,7 @@ export function mount(root,app){
   const google=()=>$('Provider').value==='google';
   const picker=typeof window.showDirectoryPicker==='function';
   let downloadMode=!picker, disposed=false, syncing=false, linkFile, manualName;
+  let visibleVideos=20;
   const folderless=()=>!google() && downloadMode;
   const player=$('Player'), queue=[], urls=[];
   const sound=guitarPreview(player,show=>{$('SoundWarning').hidden=!show;});
@@ -326,7 +334,7 @@ export function mount(root,app){
   function library(){
     const term=$('Search').value.trim().toLowerCase();
     const all=Object.entries(app.videos()).filter(([,v])=>v && typeof v.date==='string' && videoLink(v.url))
-      .sort(([,a],[,b])=>b.date.localeCompare(a.date)||(a.start||0)-(b.start||0));
+      .sort(compareVideoOrder);
     const cat=filterOptions('FilterCategory','전체 분류',categories.filter(name=>all.some(([,v])=>videoCategory(v)===name)));
     const byCategory=all.filter(([,v])=>!cat||videoCategory(v)===cat);
     const event=filterOptions('FilterEvent','전체 공연',byCategory.map(([,v])=>v.title));
@@ -339,7 +347,9 @@ export function mount(root,app){
     const list=$('Library');
     list.replaceChildren();
     if(!records.length) list.append(el('div',all.length?'조건에 맞는 영상이 없습니다. 전체 보기를 눌러 다시 찾아보세요.':'아직 게시된 연주 영상이 없습니다.','v-empty'));
-    for(const [id,v] of records){
+    $('More').hidden=records.length<=visibleVideos;
+    $('More').textContent='영상 더 보기 ('+Math.min(visibleVideos,records.length)+' / '+records.length+')';
+    for(const [id,v] of records.slice(0,visibleVideos)){
       const ref=videoLink(v.url);
       const play=link('▶ 재생',ref.url);
       play.title=ref.provider+'에서 재생 (새 탭)';
@@ -357,13 +367,15 @@ export function mount(root,app){
       list.append(row);
     }
   }
-  $('Search').oninput=library;
-  $('FilterCategory').onchange=()=>{$('FilterEvent').value=$('FilterPlayer').value='';library();};
-  $('FilterEvent').onchange=()=>{$('FilterPlayer').value='';library();};
-  $('FilterPlayer').onchange=library;
+  const resetLibrary=()=>{visibleVideos=20;library();};
+  $('More').onclick=()=>{visibleVideos+=20;library();};
+  $('Search').oninput=resetLibrary;
+  $('FilterCategory').onchange=()=>{$('FilterEvent').value=$('FilterPlayer').value='';resetLibrary();};
+  $('FilterEvent').onchange=()=>{$('FilterPlayer').value='';resetLibrary();};
+  $('FilterPlayer').onchange=resetLibrary;
   $('Reset').onclick=()=>{
     for(const id of ['FilterCategory','FilterEvent','FilterPlayer','Search'])$(id).value='';
-    library();
+    resetLibrary();
   };
   function openLink(v={},id=null,file=null,name=null){
     if(!admin || busy)return;

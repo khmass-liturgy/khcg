@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { seconds, stamp, safeName, framing, showCaption } from './video-editor.js';
 import { videoLink, readLinks, readLinkFile, matchingPost,clipDetails,eventFolder } from './video-folder.js';
 import { VideoDrive, sendChunks } from './video-drive.js';
-import { videoCategory } from './videos.js';
+import { videoCategory, compareVideoOrder } from './videos.js';
 import { guitarRoom, reverbLevel, clipVolume } from './video-reverb.js';
 
 test('captions last for the first 20 seconds of each clip or the whole clip',()=>{
@@ -58,6 +58,12 @@ test('existing performances follow their title, explicit category takes priority
     assert.equal(videoCategory({title}),category);
   }
   assert.equal(videoCategory({title:'제3회 송년연주회',category:'연습·수업'}),'연습·수업');
+});
+
+test('video list keeps legacy order and then follows upload time',()=>{
+  const entries=[['new-b',{date:'2025-01-01',createdAt:200}],['old-b',{date:'2025-01-01',start:10}],
+    ['new-a',{date:'2027-01-01',createdAt:100}],['old-a',{date:'2026-01-01'}],['old-c',{date:'2025-01-01',start:20}]];
+  assert.deepEqual(entries.sort(compareVideoOrder).map(([id])=>id),['old-a','old-b','old-c','new-a','new-b']);
 });
 
 test('framing defaults, pan limits and normalized offsets',()=>{
