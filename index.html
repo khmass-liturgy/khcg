@@ -1055,7 +1055,7 @@
 </div>
 
 <footer class="app-footer">
-  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2026.12.28-5</span>
+  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2027.01.01-2</span>
 </footer>
 
 <!-- ===================== 악보 모달 ===================== -->
@@ -2220,12 +2220,31 @@
     videoLoading = true;
     var root = document.getElementById("videoWorkspace");
     try{
-      var module = await import("./videos.js?v=20270101-1");
+      var module = await import("./videos.js?v=20270101-2");
       if(!dataLoaded || !googleUser) return;
       videoWorkspace = module.mount(root, {
         isAdmin: isAdminUser,
         user: function(){ return auth.currentUser; },
         videos: function(){ return (remoteMainData && remoteMainData.videos) || {}; },
+        connectStudio: async function(match){
+          var ids = [];
+          var result = await db.ref(DB_PATH + "/videos").transaction(function(rows){
+            if(!isAdminUser() || !dataLoaded || !rows) return;
+            var links = match(rows);
+            ids = Object.keys(links);
+            if(!ids.length) return;
+            for(var id of ids){
+              if(!rows[id] || rows[id].youtubeUrl || !/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(links[id])) return;
+              rows[id].youtubeUrl = links[id];
+            }
+            return rows;
+          }, null, false);
+          if(!result.committed) return [];
+          var news = {};
+          ids.forEach(function(id){ news[id] = {at:Date.now(),edited:true}; });
+          await db.ref(DB_PATH + "/recentChanges/videos").update(news);
+          return ids;
+        },
         recitals: function(){ return state.monthlyRecitals.map(function(r){
           return { id:r.id, title:r.round+"회 월례발표회", date:monthlyRecitalDateInfo(r).date };
         }); },

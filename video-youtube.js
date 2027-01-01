@@ -1,4 +1,4 @@
-// Only the current upload holds the OAuth token and resumable session URL.
+// Keep authorization in memory only for the active session.
 const api='https://www.googleapis.com/youtube/v3/';
 const endpoint='https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status&notifySubscribers=false';
 const chunk=8*1024*1024;
@@ -91,19 +91,51 @@ export async function youtubeSession(user,signal,readOnly=false){
   const result=await user.reauthenticateWithPopup(provider);
   const token=result.credential?.accessToken;
   if(!token||result.user?.uid!==user.uid)throw Error('홈페이지 운영자와 같은 Google 계정으로 연결하세요.');
-  async function read(path,requestSignal=signal){
+  async function page(path,requestSignal=signal){
     const res=await fetch(api+path,{headers:{Authorization:'Bearer '+token},signal:requestSignal,cache:'no-store',redirect:'error'});
     if(res.status===401||res.status===403)throw Object.assign(await apiError(res),{code:'youtube/authorization'});
     if(!res.ok)throw await apiError(res);
-    return (await res.json()).items||[];
+    return res.json();
   }
-  const channels=await read('channels?part=snippet&mine=true&fields=items(id,snippet/title)');
+  const read=async(path,s)=>(await page(path,s)).items||[];
+  const channels=await read('channels?part=snippet,contentDetails&mine=true&fields=items(id,snippet/title,contentDetails/relatedPlaylists/uploads)');
   if(channels.length!==1||!channels[0].id||!channels[0].snippet?.title)
     throw Error('사용할 YouTube 채널 한 개를 확인할 수 없습니다. YouTube Studio에서 채널을 확인하세요.');
   const channel=channels[0];
   return {
     channel:channel.snippet.title,channelId:channel.id,
     upload:readOnly?undefined:(file,meta,progress)=>uploadYouTube(file,meta,token,progress,signal),
+    async studioVideos(wanted,requestSignal){
+      const playlist=channel.contentDetails?.relatedPlaylists?.uploads;
+      if(!playlist)throw Error('채널의 업로드 목록을 찾을 수 없습니다.');
+      const ids=new Set(),pages=new Set(),videos=[];
+      let cursor='';
+      do{
+        if(pages.has(cursor))throw Error('업로드 목록을 끝까지 확인할 수 없습니다.');
+        pages.add(cursor);
+        const query=new URLSearchParams({part:'snippet',playlistId:playlist,maxResults:'50',
+          fields:'nextPageToken,items(snippet(title,resourceId/videoId))'});
+        if(cursor)query.set('pageToken',cursor);
+        const data=await page('playlistItems?'+query,requestSignal);
+        for(const {snippet} of data.items||[]){
+          const id=snippet?.resourceId?.videoId;
+          if(validId(id)&&wanted(snippet.title))ids.add(id);
+        }
+        cursor=data.nextPageToken;
+      }while(cursor);
+      const list=[...ids];
+      for(let i=0;i<list.length;i+=50){
+        const group=list.slice(i,i+50);
+        const items=await read('videos?part=snippet,status&id='+group.join(',')+
+          '&fields=items(id,snippet(channelId,title),status(privacyStatus,uploadStatus))',requestSignal);
+        for(const item of items){
+          if(group.includes(item.id)&&item.snippet?.channelId===channel.id&&
+            item.status?.privacyStatus==='unlisted'&&item.status.uploadStatus==='processed'&&wanted(item.snippet.title))
+            videos.push({id:item.id,title:item.snippet.title});
+        }
+      }
+      return videos;
+    },
     async states(jobs,requestSignal){
       const states=new Map();
       for(let i=0;i<jobs.length;i+=50){

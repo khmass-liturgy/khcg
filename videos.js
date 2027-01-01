@@ -1,5 +1,6 @@
 import { VideoDrive } from './video-drive.js?v=20261226-1';
-import { youtubeMetadata, youtubeSession } from './video-youtube.js?v=20261231-2';
+import { youtubeMetadata, youtubeSession } from './video-youtube.js?v=20270101-2';
+import { studioKey, studioTargets, studioMatches } from './video-studio.js?v=20270101-2';
 import { registrations, sourceStamp } from './video-registration.js?v=20261231-1';
 import { OneDriveFolder, videoLink, playbackLink, videoRecord, linkedOneDriveFile, readLinks, readLinkFile, matchingPost, clipDetails,videoFile } from './video-folder.js?v=20261231-2';
 import { seconds,stamp,renderClip,tempFile,safeName,framing,CAPTION_SECONDS,showCaption } from './video-editor.js?v=20261226-8';
@@ -30,8 +31,15 @@ const markup = `
     <button class="btn-primary" id="vEdit">＋ 연주별 영상 편집</button>
     <button class="btn-secondary" id="vAddLink">공유 링크 등록</button>
     <button class="btn-secondary" id="vUploadYouTube">YouTube 업로드</button>
+    <button class="btn-secondary" id="vStudioConnect">YouTube 자동 연결</button>
     <button class="btn-secondary" id="vAddYouTube">기존 YouTube 링크 등록</button>
     <button class="btn-secondary" id="vManage">저장 공간 관리</button>
+  </div>
+  <div id="vStudio" class="v-box" hidden>
+    <div class="v-between"><h3>Studio 영상 자동 연결</h3><button class="btn-text" id="vStudioStop">중지</button></div>
+    <p class="v-note">제목 예시 · 2024-06-20 연주자 - 곡명</p>
+    <p id="vStudioResult" role="status"></p>
+    <button class="btn-secondary" id="vStudioNow">지금 확인</button>
   </div>
   <div id="vYouTubePending" class="v-box" hidden></div>
   <div id="vStorage" class="v-box" hidden>
@@ -672,7 +680,10 @@ export function mount(root,app){
         if(file.index && !waiting.some(f=>f.name===file.name))file.row.remove();
         return;
       }
-      await app.save(editId||crypto.randomUUID(),videoRecord(prior,v,ref));
+      const updated=videoRecord(prior,v,ref);
+      if(prior?.youtubeUrl&&!yt)updated.noStudioLink=true;
+      if(yt)delete updated.noStudioLink;
+      await app.save(editId||crypto.randomUUID(),updated);
       if(manualName)forget(manualName);
       $('Link').hidden=true;status('영상 목록에 저장했습니다.');
     }catch(e){report(e);}
@@ -800,6 +811,80 @@ export function mount(root,app){
       status(job.fields.performer+' · '+job.fields.song+' — YouTube 자동 등록 완료');
     }}):null;
   const ytTimer=admin?setInterval(()=>ytQueue.check(),30000):null;
+  let studio;
+  function stopStudio(message){
+    clearTimeout(studio?.timer);
+    studio?.controller.abort();
+    studio=null;
+    $('Studio').hidden=true;
+    $('StudioConnect').textContent='YouTube 자동 연결';
+    if(message&&!disposed)status(message);
+  }
+  const skipStudio=id=>ytQueue.has(id)||(!$('Link').hidden&&editId===id);
+  async function checkStudio(){
+    const run=studio;
+    if(!run||run.checking||!mayPublish())return;
+    const live=()=>studio===run&&mayPublish();
+    clearTimeout(run.timer);
+    run.checking=true;
+    $('StudioNow').disabled=true;
+    const result=$('StudioResult');
+    result.textContent=run.session.channel+' · 일부 공개 영상 확인 중…';
+    try{
+      const keys=new Set([...run.targets.values()].map(t=>t.key));
+      const clips=await run.session.studioVideos(title=>keys.has(studioKey(title)),run.controller.signal);
+      if(!live())return;
+      const match=rows=>studioMatches(rows,run.targets,clips,skipStudio);
+      const {links,ambiguous,changed}=match(app.videos());
+      for(const id of changed)run.targets.delete(id);
+      run.skipped+=changed.length;
+      if(Object.keys(links).length){
+        const saved=await app.connectStudio(rows=>live()?match(rows).links:{});
+        if(!live())return;
+        for(const id of saved)run.targets.delete(id);
+        run.total+=saved.length;
+      }
+      const label=run.session.channel+' · 새로 연결한 영상 '+run.total+'편'+(run.skipped?' · 변경으로 제외 '+run.skipped+'편':'');
+      if(!run.targets.size)return stopStudio(label+' · 자동 연결 완료');
+      result.textContent=label+' · 남은 영상 '+run.targets.size+'편'+(ambiguous?' (중복 '+ambiguous+'편)':'')+
+        ' · 5분마다 확인합니다. 탭을 닫거나 인증이 만료되면 다시 시작하세요.';
+    }catch(e){
+      if(!live())return;
+      stopStudio();
+      status(e.code==='youtube/authorization'?'YouTube 조회 권한을 확인하고 자동 연결을 다시 시작해 주세요.':
+        '자동 연결을 중지했습니다. 저장된 목록을 확인하고 다시 시작하세요. '+e.message,true);
+    }finally{
+      if(live()){
+        run.checking=false;
+        $('StudioNow').disabled=false;
+        run.timer=setTimeout(checkStudio,300000);
+      }
+    }
+  }
+  $('StudioStop').onclick=()=>stopStudio('자동 연결을 중지했습니다. 기존 연결은 유지됩니다.');
+  $('StudioNow').onclick=checkStudio;
+  $('StudioConnect').onclick=async()=>{
+    if(!mayPublish()||busy)return;
+    if(studio)return $('Studio').scrollIntoView({block:'nearest'});
+    const targets=studioTargets(app.videos(),skipStudio);
+    if(!targets.size)return status('자동 연결할 드라이브 영상이 없습니다.');
+    await task(async(progress,signal)=>{
+      progress('YouTube 채널 확인');
+      let session;
+      try{session=await youtubeSession(app.user(),signal,true);}
+      catch(e){
+        if(e.code?.startsWith('auth/'))throw Error('운영자 계정으로 YouTube 조회를 허용해 주세요.');
+        throw e;
+      }
+      if(!mayPublish()||signal.aborted)return;
+      if(!confirm('YouTube 채널 · '+session.channel+'\n드라이브 영상 '+targets.size+'편 중 날짜·연주자·곡명이 일치하는 일부 공개 영상만 연결합니다.\n'+youtubeNote+
+        '\n연주자 동의를 확인하셨다면 이 탭에서 5분마다 자동 연결을 진행할까요?'))return;
+      studio={session,targets,controller:new AbortController(),total:0,skipped:0};
+      $('Studio').hidden=false;
+      $('StudioConnect').textContent='자동 연결 진행 상황';
+    });
+    if(studio)await checkStudio();
+  };
   const ytStorageChanged=e=>ytQueue.storageChanged(e.key,e.newValue);
   if(admin)window.addEventListener('storage',ytStorageChanged);
   const seen=post=>app.videos()[post.key]||Object.values(app.videos()).some(v=>v.url===post.data.url||v.oneDriveId===post.data.oneDriveId);
@@ -1303,7 +1388,7 @@ export function mount(root,app){
   }
   function dispose(){
     disposed=true;clearInterval(timer);
-    clearInterval(ytTimer);ytQueue?.close();
+    clearInterval(ytTimer);ytQueue?.close();stopStudio();
     window.removeEventListener('storage',ytStorageChanged);
     busy?.abort();drive.disconnect();pause();release();sound.close();
     for(const f of urls){URL.revokeObjectURL(f.url);f.remove();}

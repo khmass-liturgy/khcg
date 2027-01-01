@@ -1,11 +1,14 @@
 // node --test test-videos.mjs · no login, network or production writes
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { seconds, stamp, safeName, framing, showCaption } from './video-editor.js';
 import { videoLink, readLinks, readLinkFile, matchingPost,clipDetails,eventFolder } from './video-folder.js';
 import { playbackLink, videoRecord, linkedOneDriveFile } from './video-folder.js';
 import { youtubeMetadata, uploadYouTube, youtubeSession } from './video-youtube.js';
 import { registrations, sourceStamp } from './video-registration.js';
+import { studioKey, studioTargets, studioMatches } from './video-studio.js';
 import { VideoDrive, sendChunks } from './video-drive.js';
 import { videoCategory, compareVideoOrder, thumbnailUrl } from './videos.js';
 test('thumbnails follow the selected video without exposing Drive share links to a thumbnail service',()=>{
@@ -15,6 +18,99 @@ test('thumbnails follow the selected video without exposing Drive share links to
   assert.equal(thumbnailUrl({url,thumbnail,youtubeUrl:'https://youtu.be/Ab_1234-xyz?si=abc'}),'https://i.ytimg.com/vi/Ab_1234-xyz/mqdefault.jpg');
 });
 import { guitarRoom, reverbLevel, clipVolume } from './video-reverb.js';
+
+test('Studio matches full date, performer and piece after filename punctuation is stripped',()=>{
+  const old={performer:'연주자 요셉',date:'2024-05-16',song:'모데라토 - A.Cano',url:'https://1drv.ms/v/abc'};
+  const rows={old,other:{...old,date:'2024-04-18'},excluded:{...old,date:'2024-06-20',noStudioLink:true}};
+  const clip={title:'2024 05 16 연주자 요셉 모데라토 A Cano',id:'Ab_1234-xyz'};
+  const skip=()=>false,targets=studioTargets(rows,skip);
+  assert.deepEqual([...targets.keys()],['old','other']);
+  const match=(r=rows,c=[clip],ignore=skip)=>studioMatches(r,targets,c,ignore);
+  assert.deepEqual(match().links,{old:'https://www.youtube.com/watch?v='+clip.id});
+  assert.deepEqual(match(rows,[{...clip,title:clip.title+' 2'}]).links,{});
+  assert.deepEqual(match(rows,[{...clip,title:clip.title.slice(11)}]).links,{});
+  assert.deepEqual(match({...rows,dup:old}).links,{});
+  assert.equal(match(rows,[clip,{...clip,id:'Bb_1234-xyz'}]).ambiguous,1);
+  assert.deepEqual(match({...rows,other:{...rows.other,youtubeUrl:'https://youtu.be/'+clip.id}}).links,{});
+  assert.deepEqual(match({...rows,old:{...old,title:'수정'}}).links,{});
+  assert.deepEqual(match({}).links,{});
+  assert.deepEqual(match(rows,[clip],id=>id==='old').links,{});
+  assert.equal(studioTargets({old:{...old,youtubeUrl:'https://youtu.be/'+clip.id}},skip).size,0);
+});
+
+test('Studio commit rechecks concurrent edits and keeps source metadata and recent news',async()=>{
+  const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+  const code=html.slice(html.indexOf('connectStudio: async function'),html.indexOf('recitals: function()',html.indexOf('connectStudio: async function')));
+  let admin=true,writes=0;
+  const original={date:'2024-06-20',performer:'연주자',song:'곡명',url:'https://1drv.ms/v/demo',
+    oneDriveId:'file',createdAt:123,thumbnail:'data:image/webp;base64,UklGRabc'};
+  const rows={keep:original,edited:{...original,song:'다른 곡'}};
+  const targets=studioTargets(rows,()=>false);
+  const uploads=[{title:'2024 06 20 연주자 곡명',id:'Ab_1234-xyz'},{title:'2024 06 20 연주자 다른 곡',id:'Bb_1234-xyz'}];
+  const match=data=>studioMatches(data,targets,uploads,()=>false).links;
+  const db={ref:path=>({
+    transaction:async update=>{
+      assert.equal(path,'test/videos');
+      if(!admin){assert.equal(update(rows),undefined);return {committed:false};}
+      assert.equal(update(structuredClone(rows)).edited.youtubeUrl,'https://www.youtube.com/watch?v=Bb_1234-xyz');
+      const retry=structuredClone(rows);
+      retry.edited.song='수정된 곡';
+      const saved=update(retry);
+      assert.deepEqual(saved.keep,{...original,youtubeUrl:'https://www.youtube.com/watch?v=Ab_1234-xyz'});
+      assert.deepEqual(saved.edited,{...original,song:'수정된 곡'});
+      return {committed:true};
+    },
+    update:async news=>{
+      assert.equal(path,'test/recentChanges/videos');
+      assert.deepEqual(Object.keys(news),['keep']);
+      assert.equal(news.keep.edited,true);
+      writes++;
+    }
+  })};
+  const app=runInNewContext('({'+code+'})',{db,DB_PATH:'test',isAdminUser:()=>admin,dataLoaded:true});
+  assert.deepEqual([...(await app.connectStudio(match))],['keep']);
+  admin=false;
+  assert.equal((await app.connectStudio(match)).length,0);
+  assert.equal(writes,1);
+});
+
+test('Studio reads all playlist pages, requests only candidates, verifies channel, title and status',async t=>{
+  const old=globalThis.firebase,scopes=[];
+  t.after(()=>{if(old)globalThis.firebase=old;else delete globalThis.firebase;});
+  globalThis.firebase={auth:{GoogleAuthProvider:class{addScope(s){scopes.push(s);} setCustomParameters(){}}}};
+  const user={uid:'demo',reauthenticateWithPopup:async()=>({user,credential:{accessToken:'mock'}})};
+  const title='2024 04 18 연주자 곡명';
+  const clips=Array.from({length:52},(_,i)=>({id:String(i).padStart(11,'0'),snippet:{title,channelId:'owner'},
+    status:{uploadStatus:'processed',privacyStatus:'unlisted'}}));
+  clips[0].status.privacyStatus='private';
+  clips[1].status.privacyStatus='public';
+  clips[2].status.uploadStatus='uploaded';
+  clips[3].snippet.channelId='other';
+  clips[4].snippet.title='renamed';
+  let pages=0,batches=0;
+  t.mock.method(globalThis,'fetch',async target=>{
+    const url=new URL(target);
+    if(url.pathname.endsWith('/channels'))return Response.json({items:[{id:'owner',snippet:{title:'channel'},
+      contentDetails:{relatedPlaylists:{uploads:'uploads-id'}}}]});
+    if(url.pathname.endsWith('/playlistItems')){
+      pages++;
+      assert.equal(url.searchParams.get('playlistId'),'uploads-id');
+      const second=url.searchParams.get('pageToken')==='next+page';
+      const items=(second?clips.slice(50):clips.slice(0,50)).map(({id})=>({snippet:{title,resourceId:{videoId:id}}}));
+      if(second)items.push({snippet:{title:'다른 영상',resourceId:{videoId:'Ab_1234-xyz'}}});
+      return Response.json({items,nextPageToken:second?undefined:'next+page'});
+    }
+    batches++;
+    const ids=url.searchParams.get('id').split(',');
+    assert.ok(ids.length<=50&&!ids.includes('Ab_1234-xyz'));
+    return Response.json({items:clips.filter(c=>ids.includes(c.id))});
+  });
+  const session=await youtubeSession(user,new AbortController().signal,true);
+  assert.deepEqual(scopes,['https://www.googleapis.com/auth/youtube.readonly']);
+  const found=await session.studioVideos(t=>studioKey(t)===studioKey(title));
+  assert.deepEqual([pages,batches],[2,2]);
+  assert.deepEqual(found.map(v=>v.id),clips.slice(5).map(v=>v.id));
+});
 
 test('captions last for the first 20 seconds of each clip or the whole clip',()=>{
   for(const t of [0,7,19.999])assert.equal(showCaption({always:false},t),true);
