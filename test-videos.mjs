@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { seconds, stamp, safeName, framing, showCaption } from './video-editor.js';
 import { videoLink, readLinks, readLinkFile, matchingPost,clipDetails,eventFolder } from './video-folder.js';
-import { playbackLink, videoRecord } from './video-folder.js';
+import { playbackLink, videoRecord, linkedOneDriveFile } from './video-folder.js';
+import { youtubeMetadata, uploadYouTube, youtubeSession } from './video-youtube.js';
 import { VideoDrive, sendChunks } from './video-drive.js';
 import { videoCategory, compareVideoOrder } from './videos.js';
 import { guitarRoom, reverbLevel, clipVolume } from './video-reverb.js';
@@ -121,6 +122,78 @@ test('accept only HTTPS links at supported storage hosts',()=>{
   assert.equal(videoLink('https://drive.google.com/file/d/abc/view').provider,'Google Drive');
   for(const u of ['http://1drv.ms/v/1','https://1drv.ms.fake.com/path','javascript:alert(1)',
     'https://test@1drv.ms/x','https://drive.google.com/drive/folders/abc'])assert.equal(videoLink(u),null);
+});
+
+test('OneDrive upload file is uniquely matched, fresh and the same size',async()=>{
+  const entry={id:'a',name:'가.mp4',url:'https://1drv.ms/v/abc',size:10};
+  const data={version:1,state:'ready',checkedAt:Date.now(),files:[entry]};
+  const file={name:entry.name,size:10};
+  const one={root:{name:'교하성당 클래식기타반 연주영상',getFileHandle:async()=>({
+    getFile:async()=>new Blob([JSON.stringify(data)])})},
+    directory:async()=>({getFileHandle:async()=>({getFile:async()=>file})})};
+  const rec={oneDriveId:'a',url:entry.url,size:10};
+  assert.equal((await linkedOneDriveFile(one,rec)).file,file);
+  assert.equal((await linkedOneDriveFile(one,{url:entry.url})).path,'편집본/가.mp4');
+  assert.equal(await linkedOneDriveFile(one,{...rec,oneDriveId:'b'}),null);
+  file.size=9;
+  assert.equal(await linkedOneDriveFile(one,rec),null);
+  file.size=10;
+  data.files.push({...entry,name:'나.mp4'});
+  assert.equal(await linkedOneDriveFile(one,rec),null);
+  data.files.pop();
+  data.checkedAt=0;
+  assert.equal(await linkedOneDriveFile(one,rec),null);
+});
+
+test('YouTube resumable upload checks destination, ranges and unlisted metadata',async t=>{
+  const fields={title:'연주회',description:'연주 영상',kids:'no',privacy:'unlisted'};
+  const body=youtubeMetadata(fields);
+  assert.equal(body.status.privacyStatus,'unlisted');
+  assert.equal(body.status.selfDeclaredMadeForKids,false);
+  for(const invalid of [{kids:''},{title:'<'},{description:'가'.repeat(2000)},{privacy:'unknown'}])
+    assert.throws(()=>youtubeMetadata({...fields,...invalid}));
+  const size=8*1024*1024, file=new Blob([new Uint8Array(size+3)],{type:'video/mp4'});
+  const url='https://www.googleapis.com/upload/youtube/v3/videos?upload_id=example';
+  let session=url;
+  const ranges=[];
+  t.mock.method(globalThis,'fetch',async (target,options)=>{
+    if(options.method==='POST'){
+      assert.equal(new URL(target).searchParams.get('notifySubscribers'),'false');
+      assert.deepEqual(JSON.parse(options.body),body);
+      return new Response(null,{headers:{Location:session}});
+    }
+    assert.equal(target,url);
+    ranges.push(options.headers['Content-Range']);
+    if(ranges.length===1)return new Response(null,{status:308,headers:{Range:'bytes=0-'+(size-1)}});
+    return Response.json({id:'Ab_1234-xyz'},{status:201});
+  });
+  const send=()=>uploadYouTube(file,body,'mock',()=>{},new AbortController().signal);
+  assert.equal((await send()).id,'Ab_1234-xyz');
+  assert.deepEqual(ranges,['bytes 0-8388607/8388611','bytes 8388608-8388610/8388611']);
+  session='https://example.com/upload/youtube/v3/videos?upload_id=example';
+  await assert.rejects(send(),/주소/);
+  assert.equal(ranges.length,2);
+});
+
+test('YouTube auto-link requires same channel, processed status and matching visibility',async t=>{
+  const old=globalThis.firebase;
+  t.after(()=>{if(old)globalThis.firebase=old;else delete globalThis.firebase;});
+  globalThis.firebase={auth:{GoogleAuthProvider:class{addScope(){} setCustomParameters(){}}}};
+  const user={uid:'demo',reauthenticateWithPopup:async()=>({user,credential:{accessToken:'mock'}})};
+  const video={id:'Ab_1234-xyz',snippet:{channelId:'a'},status:{uploadStatus:'processed',privacyStatus:'unlisted'}};
+  t.mock.method(globalThis,'fetch',async target=>Response.json({items:target.includes('channels?')?
+    [{id:'a',snippet:{title:'demo'}}]:[video]}));
+  const session=await youtubeSession(user,new AbortController().signal);
+  assert.equal(await session.ready(video,'unlisted'),true);
+  assert.equal(await session.ready(video,'private'),false);
+  video.status.privacyStatus='private';
+  assert.equal(await session.ready({id:video.id},'unlisted'),false);
+  video.status.privacyStatus='unlisted';
+  video.status.uploadStatus='rejected';
+  assert.equal(await session.ready(video,'unlisted'),false);
+  video.status.uploadStatus='processed';
+  video.snippet.channelId='b';
+  assert.equal(await session.ready(video,'unlisted'),false);
 });
 
 test('OneDrive imports only a requested clip from a fresh, view-only index',async()=>{

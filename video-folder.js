@@ -166,6 +166,21 @@ export async function readLinkFile(file,now=Date.now()){
   return {state:'ready',links,folders,checkedAt:index.checkedAt};
 }
 
+export async function linkedOneDriveFile(one,record){
+  if(one.root?.name!=='교하성당 클래식기타반 연주영상'||videoLink(record?.url)?.provider!=='OneDrive')return null;
+  const index=await readLinks(one.root);
+  if(index.state!=='ready')return null;
+  const matches=[...index.links.values()].filter(item=>
+    record.oneDriveId?item.id===record.oneDriveId:item.url===record.url);
+  if(matches.length!==1)return null;
+  const item=matches[0];
+  if(record.size && record.size!==item.size)return null;
+  const folder=await one.directory(item.folder);
+  const handle=await folder.getFileHandle(item.name.split('/').pop());
+  const file=await handle.getFile();
+  return file.size===item.size?{file,path:item.folder+'/'+file.name}:null;
+}
+
 export function matchingPost(index,request){
   const item=index.links?.get(request.name);
   if(index.state!=='ready'||!item || item.size!==request.size || !request.performer || !request.song || !request.date || !request.title) return null;
