@@ -83,37 +83,47 @@ export async function uploadYouTube(file,meta,token,progress,signal){
   }
 }
 
-export async function youtubeSession(user,signal){
+export async function youtubeSession(user,signal,readOnly=false){
   const provider=new firebase.auth.GoogleAuthProvider();
-  provider.addScope('https://www.googleapis.com/auth/youtube.upload');
+  if(!readOnly)provider.addScope('https://www.googleapis.com/auth/youtube.upload');
   provider.addScope('https://www.googleapis.com/auth/youtube.readonly');
   provider.setCustomParameters({login_hint:user.email});
   const result=await user.reauthenticateWithPopup(provider);
   const token=result.credential?.accessToken;
   if(!token||result.user?.uid!==user.uid)throw Error('홈페이지 운영자와 같은 Google 계정으로 연결하세요.');
-  async function read(path){
-    const res=await fetch(api+path,{headers:{Authorization:'Bearer '+token},signal,cache:'no-store',redirect:'error'});
+  async function read(path,requestSignal=signal){
+    const res=await fetch(api+path,{headers:{Authorization:'Bearer '+token},signal:requestSignal,cache:'no-store',redirect:'error'});
+    if(res.status===401||res.status===403)throw Object.assign(await apiError(res),{code:'youtube/authorization'});
     if(!res.ok)throw await apiError(res);
     return (await res.json()).items||[];
   }
   const channels=await read('channels?part=snippet&mine=true&fields=items(id,snippet/title)');
-  if(channels.length!==1||!channels[0].snippet?.title)
+  if(channels.length!==1||!channels[0].id||!channels[0].snippet?.title)
     throw Error('사용할 YouTube 채널 한 개를 확인할 수 없습니다. YouTube Studio에서 채널을 확인하세요.');
   const channel=channels[0];
   return {
-    channel:channel.snippet.title,
-    upload:(file,meta,progress)=>uploadYouTube(file,meta,token,progress,signal),
-    async ready(video,privacy){
-      if(privacy==='private'||video.status?.privacyStatus==='private')return false;
-      for(let i=0;i<60;i++){
-        if(i)await wait(10000,signal);
-        const [item]=await read('videos?part=snippet,status&id='+video.id+'&fields=items(id,snippet/channelId,status(privacyStatus,uploadStatus))');
-        if(!item)continue;
-        if(item.id!==video.id||item.snippet?.channelId!==channel.id||item.status?.privacyStatus!==privacy)return false;
-        if(item.status.uploadStatus==='processed')return true;
-        if(item.status.uploadStatus!=='uploaded')return false;
+    channel:channel.snippet.title,channelId:channel.id,
+    upload:readOnly?undefined:(file,meta,progress)=>uploadYouTube(file,meta,token,progress,signal),
+    async states(jobs,requestSignal){
+      const states=new Map();
+      for(let i=0;i<jobs.length;i+=50){
+        const group=jobs.slice(i,i+50);
+        if(!group.every(job=>validId(job.videoId)))throw Error('YouTube 영상 번호를 확인하세요.');
+        const ids=group.map(job=>job.videoId).join(',');
+        const items=await read('videos?part=snippet,status&id='+ids+'&fields=items(id,snippet/channelId,status(privacyStatus,uploadStatus))',requestSignal);
+        for(const job of group){
+          const item=items.find(x=>x.id===job.videoId);
+          let state='processing';
+          if(job.channelId!==channel.id||item&&item.snippet?.channelId!==channel.id)state='channel';
+          else if(item){
+            if(['deleted','failed','rejected'].includes(item.status?.uploadStatus))state='failed';
+            else if(!['unlisted','public'].includes(job.privacy)||item.status?.privacyStatus!==job.privacy)state='visibility';
+            else if(item.status?.uploadStatus==='processed')state='ready';
+          }
+          states.set(job.videoId,state);
+        }
       }
-      return false;
+      return states;
     }
   };
 }

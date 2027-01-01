@@ -1,5 +1,6 @@
 import { VideoDrive } from './video-drive.js?v=20261226-1';
-import { youtubeMetadata, youtubeSession } from './video-youtube.js?v=20261231-1';
+import { youtubeMetadata, youtubeSession } from './video-youtube.js?v=20261231-2';
+import { registrations, sourceStamp } from './video-registration.js?v=20261231-1';
 import { OneDriveFolder, videoLink, playbackLink, videoRecord, linkedOneDriveFile, readLinks, readLinkFile, matchingPost, clipDetails,videoFile } from './video-folder.js?v=20261231-2';
 import { seconds,stamp,renderClip,tempFile,safeName,framing,CAPTION_SECONDS,showCaption } from './video-editor.js?v=20261226-8';
 import { reverbLevel, clipVolume, guitarPreview } from './video-reverb.js?v=20261226-7';
@@ -29,9 +30,10 @@ const markup = `
     <button class="btn-primary" id="vEdit">＋ 연주별 영상 편집</button>
     <button class="btn-secondary" id="vAddLink">공유 링크 등록</button>
     <button class="btn-secondary" id="vUploadYouTube">YouTube 업로드</button>
-    <button class="btn-secondary" id="vAddYouTube">YouTube 등록</button>
+    <button class="btn-secondary" id="vAddYouTube">기존 YouTube 링크 등록</button>
     <button class="btn-secondary" id="vManage">저장 공간 관리</button>
   </div>
+  <div id="vYouTubePending" class="v-box" hidden></div>
   <div id="vStorage" class="v-box" hidden>
     <h3>저장 공간</h3>
     <div class="v-line">
@@ -188,7 +190,7 @@ const markup = `
       <a id="vCheckYouTube" target="_blank" rel="noopener noreferrer" hidden>저장 전 YouTube에서 확인 ↗</a>
     </div>
     <div id="vUploadPanel" class="v-fields" hidden>
-      <p class="v-note">OneDrive 폴더에서 편집본을 선택하세요. 온라인 전용 영상은 PC로 내려받을 수 있습니다. 전송과 처리 확인이 끝날 때까지 이 탭을 열어 두세요.</p>
+      <p class="v-note">PC 또는 OneDrive 폴더에서 편집본을 선택하세요. 전송 중에는 이 탭을 열어 두세요. 전송이 끝나면 다음 영상을 올릴 수 있으며, YouTube 처리가 끝난 영상은 자동 등록됩니다. 탭을 다시 열면 같은 브라우저에서 YouTube를 다시 연결하세요.</p>
       <strong id="vMatched" role="status" hidden></strong>
       <label>업로드할 영상<input type="file" id="vYouTubeFile" accept="video/*,.mkv,.mov,.m4v,.mts,.m2ts"></label>
       <label>YouTube 제목<input id="vYouTubeTitle" maxlength="100" placeholder="비워 두면 연주자 · 곡명 · 공연명을 사용합니다"></label>
@@ -419,7 +421,7 @@ export function mount(root,app){
       if(isYT)buttons.push(button('여기서 보기',()=>view(id)));
       buttons.push(...shareButtons(id,v,isYT));
       if(admin){
-        if(!isYT)buttons.push(button('YouTube 업로드',()=>openLink(v,id,null,null,'upload')),
+        if(!isYT)buttons.push(button(ytQueue.has(id)?'자동 등록 대기 중':'YouTube 업로드',()=>openLink(v,id,null,null,'upload')),
           button('YouTube 연결',()=>openLink(v,id,null,null,'youtube')));
         buttons.push(button('수정',()=>openLink(v,id)),button('목록에서 내리기',async()=>{
           if(busy||!confirm('홈페이지에서 내릴까요? 저장소 파일과 보기 권한은 남습니다.'))return;
@@ -507,8 +509,12 @@ export function mount(root,app){
     linkMode();
     $('YouTubeUrl').focus();
   };
-  function openLink(v={},id=null,file=null,name=null,mode=null){
+  function openLink(v={},id=null,file=null,name=null,mode=null,rendered=null){
     if(!admin || busy)return;
+    if(mode==='upload'&&ytQueue.has(id)){
+      $('YouTubePending').scrollIntoView({block:'center'});
+      return;
+    }
     editId=id;
     linkFile=file;
     manualName=name;
@@ -535,6 +541,12 @@ export function mount(root,app){
     $('Privacy').value='unlisted';
     $('Playback').value=mode||($('YouTubeUrl').value?'youtube':'drive');
     linkMode();
+    if(rendered){
+      matchedFile={file:rendered,path:rendered.name};
+      $('YouTubeFile').required=false;
+      $('Matched').hidden=false;
+      $('Matched').textContent='선택한 편집본 · '+rendered.name+' ('+bytes(rendered.size)+')';
+    }
     $('Link').hidden=false;
     $('Link').scrollIntoView({block:'center'});
     $(file||mode==='upload'?'LinkTitle':$('Playback').value==='youtube'?'YouTubeUrl':'Url').focus({preventScroll:true});
@@ -551,8 +563,9 @@ export function mount(root,app){
   async function uploadPerformance(fields,prior){
     const file=$('YouTubeFile').files[0]||matchedFile?.file,privacy=$('Privacy').value;
     if(!file?.size||!(videoFile(file.name)||file.type.startsWith('video/')))
-      return status('OneDrive 폴더에서 업로드할 동영상 파일을 선택하세요.',true);
-    const id=editId, before=JSON.stringify(prior), result=$('UploadResult');
+      return status('PC 또는 OneDrive 폴더에서 업로드할 동영상 파일을 선택하세요.',true);
+    const id=editId, result=$('UploadResult');
+    if(ytQueue.has(id))return status('이미 업로드한 영상입니다. 자동 등록 대기에서 확인하세요.',true);
     const title=$('YouTubeTitle').value.trim()||[fields.performer,fields.song,fields.title].join(' · ').slice(0,100);
     const label=$('Privacy').selectedOptions[0].textContent;
     const meta={title,description:$('YouTubeDescription').value,privacy,kids:$('Kids').value};
@@ -571,35 +584,27 @@ export function mount(root,app){
       const action=privacy==='private'?'홈페이지에 연결하지 않습니다.':'처리 완료 후 홈페이지에 자동으로 연결합니다.';
       if(!confirm(['YouTube 채널 · '+session.channel,'파일 · '+(matchedFile?.path||file.name)+' ('+bytes(file.size)+')',
         '제목 · '+title,'공개 상태 · '+label,action,'연주자 동의와 공개 범위를 확인하고 업로드할까요?'].join('\n')))return;
+      const stamp=await sourceStamp(prior);
       progress('YouTube 전송 중');
       const video=await session.upload(file,body,r=>progress('YouTube 전송 중',r));
       uploaded=true;
-      const ref=videoLink('https://youtu.be/'+video.id);
       const studio=link('Studio에서 영상 확인 ↗','https://studio.youtube.com/video/'+video.id+'/edit');
       result.replaceChildren(el('strong','업로드 완료 · 자동 연결 전입니다. 다시 올리지 마세요.'),studio);
       result.hidden=false;
       $('YouTubeFile').value='';
       matchedFile=null;
-      progress('YouTube 처리 및 공개 상태 확인 중',1);
       if(privacy==='private'){
         result.firstChild.textContent='비공개 업로드 완료 · 홈페이지에는 연결하지 않았습니다.';
         status('비공개로 업로드했습니다. YouTube Studio에서 처리 상태를 확인할 수 있습니다.');
         return;
       }
-      if(!await session.ready(video,privacy)){
-        result.firstChild.textContent='업로드 완료 · 자동 연결 보류';
-        status('영상 처리 중이거나 공개 설정을 확인할 수 없어 연결하지 않았습니다. Studio에서 상태를 확인하세요. 비공개 제한 시 Studio에서 직접 올려야 할 수 있습니다.',true);
-        return;
-      }
-      signal.throwIfAborted();
-      if(!mayPublish()||(id&&JSON.stringify(app.videos()[id])!==before))
-        throw Error('계정 또는 영상 정보가 변경되어 자동 연결을 멈췄습니다. Studio에서 링크를 복사해 연결하세요.');
-      if(Object.values(app.videos()).some(x=>playbackLink(x)?.url===ref.url))throw Error('이미 연결한 영상입니다.');
-      $('YouTubeUrl').value=ref.url;
-      await app.save(id||crypto.randomUUID(),videoRecord(prior,fields,ref));
-      if(manualName)forget(manualName);
+      ytQueue.connect(session);
+      ytQueue.add({recordId:id||'yt-'+video.id,videoId:video.id,channelId:session.channelId,
+        fields,stamp,privacy,manualName});
       $('Link').hidden=true;
-      status('YouTube 업로드 및 영상 목록 연결 완료 · '+label);
+      status('업로드 완료 · YouTube 처리 후 자동 등록합니다. 다른 영상을 올려도 됩니다.');
+      $('YouTubePending').scrollIntoView({block:'center'});
+      ytQueue.check();
     });
     if(uploaded&&!disposed&&!$('Link').hidden){
       $('Playback').value='youtube';
@@ -711,6 +716,61 @@ export function mount(root,app){
     persist();
   }
   const mayPublish=()=>admin&&!disposed&&app.isAdmin()&&app.user()?.uid===owner;
+  const ytLabels={
+    processing:'YouTube 처리 중 · 완료 시 자동 등록',saving:'홈페이지에 등록 중',
+    retry:'연결 또는 저장 지연 · 자동 재시도 중',connect:'업로드한 YouTube 계정으로 다시 연결하세요.',
+    changed:'원래 게시물이 수정되거나 삭제되어 자동 등록을 멈췄습니다.',
+    failed:'YouTube 처리 실패 · Studio에서 확인하세요.',channel:'채널이 달라 자동 등록을 중지했습니다.'
+  };
+  async function reconnectYouTube(){
+    if(!mayPublish()||busy)return;
+    await task(async(progress,signal)=>{
+      progress('YouTube 다시 연결');
+      let session;
+      try{session=await youtubeSession(app.user(),signal,true);}
+      catch{throw Error('업로드한 운영자 계정으로 YouTube 조회를 허용해 주세요. 등록 대기는 유지됩니다.');}
+      if(!mayPublish()||signal.aborted)return;
+      ytQueue.connect(session);
+      ytQueue.check(true);
+    });
+  }
+  let lastPendingIds='';
+  function showYouTubeJobs(jobs,{running,persistent,connected}){
+    const box=$('YouTubePending');
+    box.replaceChildren();
+    box.hidden=!jobs.length;
+    const ids=jobs.map(j=>j.recordId).join(',');
+    if(lastPendingIds!==ids){lastPendingIds=ids;library();}
+    if(!jobs.length)return;
+    const top=el('div',undefined,'v-between');
+    top.append(el('h3','YouTube 자동 등록 대기 · '+jobs.length+'편'));
+    const reconnect=!connected||jobs.some(j=>j.state==='connect');
+    const check=button(reconnect?'YouTube 다시 연결':running?'확인 중…':'지금 확인',reconnect?reconnectYouTube:()=>ytQueue.check(true),'btn-secondary');
+    check.disabled=running;
+    top.append(check);
+    box.append(top);
+    if(!persistent)box.append(el('p','대기 목록을 저장할 수 없습니다. 등록 완료까지 탭을 닫지 마세요.','v-error'));
+    for(const job of jobs){
+      const cancel=button('등록 취소',()=>{
+        if(confirm('자동 등록만 취소할까요? YouTube에 올린 영상은 남습니다.'))ytQueue.cancel(job);
+      });
+      cancel.disabled=job.state==='saving';
+      const label=job.privacy==='unlisted'?'일부 공개':'전체 공개';
+      const note=job.state==='visibility'?'공개 상태 불일치 · Studio에서 '+label+' 설정을 확인하세요.':ytLabels[job.state];
+      box.append(item(job.fields.performer+' · '+job.fields.song,note,
+        link('Studio에서 확인 ↗','https://studio.youtube.com/video/'+job.videoId+'/edit'),cancel));
+    }
+  }
+  let ytStorage;
+  if(admin)try{ytStorage=localStorage;}catch{}
+  const ytQueue=admin?registrations({owner,app,allowed:mayPublish,storage:ytStorage,changed:showYouTubeJobs,
+    registered:job=>{
+      if(job.manualName)forget(job.manualName);
+      status(job.fields.performer+' · '+job.fields.song+' — YouTube 자동 등록 완료');
+    }}):null;
+  const ytTimer=admin?setInterval(()=>ytQueue.check(),30000):null;
+  const ytStorageChanged=e=>ytQueue.storageChanged(e.key,e.newValue);
+  if(admin)window.addEventListener('storage',ytStorageChanged);
   const seen=post=>app.videos()[post.key]||Object.values(app.videos()).some(v=>v.url===post.data.url||v.oneDriveId===post.data.oneDriveId);
   async function syncLinks(index){
     if(syncing||!mayPublish()||google()||(!index&&(!one.root||downloadMode)))return;
@@ -1162,11 +1222,12 @@ export function mount(root,app){
           urls.push({url,remove:temp.remove});
           const a=link('↓ '+file.name+' · '+bytes(file.size),url);a.download=file.name;
           const row=el('div',undefined,'v-line');
-          row.append(a,link('OneDrive 웹에서 업로드 ↗','https://onedrive.live.com/'),
+          row.append(a,button('YouTube 업로드',()=>openLink(c,null,null,null,'upload',file),'btn-secondary'),
+            link('OneDrive 웹에서 업로드 ↗','https://onedrive.live.com/'),
             button('업로드 후 링크 등록',()=>openLink(c)));
           $('Downloads').append(row);
           a.click();
-          status('편집본 '+i+'편을 만들었습니다. 다운로드되지 않은 파일은 위 파일명을 누르세요. OneDrive의 회차별 폴더에 올린 뒤 링크를 등록하세요.');
+          status('편집본 '+i+'편을 만들었습니다. 파일명 옆에서 YouTube에 바로 올릴 수 있습니다. 다운로드되지 않은 파일은 파일명을 누르세요.');
           continue;
         }
         try{
@@ -1211,12 +1272,14 @@ export function mount(root,app){
   }
   function dispose(){
     disposed=true;clearInterval(timer);
+    clearInterval(ytTimer);ytQueue?.close();
+    window.removeEventListener('storage',ytStorageChanged);
     busy?.abort();drive.disconnect();pause();release();sound.close();
     for(const f of urls){URL.revokeObjectURL(f.url);f.remove();}
     window.removeEventListener('beforeunload',beforeLeave);
     window.removeEventListener('pagehide',pageHidden);
   }
   root.querySelector('.v-admin').hidden=!admin;
-  providerUI();refresh();
+  providerUI();refresh();ytQueue?.render();
   return {refresh,pause,dispose,view};
 }

@@ -5,6 +5,7 @@ import { seconds, stamp, safeName, framing, showCaption } from './video-editor.j
 import { videoLink, readLinks, readLinkFile, matchingPost,clipDetails,eventFolder } from './video-folder.js';
 import { playbackLink, videoRecord, linkedOneDriveFile } from './video-folder.js';
 import { youtubeMetadata, uploadYouTube, youtubeSession } from './video-youtube.js';
+import { registrations, sourceStamp } from './video-registration.js';
 import { VideoDrive, sendChunks } from './video-drive.js';
 import { videoCategory, compareVideoOrder } from './videos.js';
 import { guitarRoom, reverbLevel, clipVolume } from './video-reverb.js';
@@ -184,16 +185,66 @@ test('YouTube auto-link requires same channel, processed status and matching vis
   t.mock.method(globalThis,'fetch',async target=>Response.json({items:target.includes('channels?')?
     [{id:'a',snippet:{title:'demo'}}]:[video]}));
   const session=await youtubeSession(user,new AbortController().signal);
-  assert.equal(await session.ready(video,'unlisted'),true);
-  assert.equal(await session.ready(video,'private'),false);
+  const state=async(privacy='unlisted')=>(await session.states([{videoId:video.id,channelId:'a',privacy}])).get(video.id);
+  assert.equal(await state(),'ready');
+  assert.equal(await state('private'),'visibility');
   video.status.privacyStatus='private';
-  assert.equal(await session.ready({id:video.id},'unlisted'),false);
+  assert.equal(await state(),'visibility');
   video.status.privacyStatus='unlisted';
+  video.status.uploadStatus='uploaded';
+  assert.equal(await state(),'processing');
   video.status.uploadStatus='rejected';
-  assert.equal(await session.ready(video,'unlisted'),false);
+  assert.equal(await state(),'failed');
   video.status.uploadStatus='processed';
   video.snippet.channelId='b';
-  assert.equal(await session.ready(video,'unlisted'),false);
+  assert.equal(await state(),'channel');
+});
+
+test('queued YouTube registration survives re-open, retries and updates its Drive record once',async()=>{
+  const storage={setItem(k,v){this[k]=v;},getItem(k){return this[k];},removeItem(k){delete this[k];}};
+  const rows={old:{url:'https://1drv.ms/v/demo',oneDriveId:'demo',createdAt:123}};
+  const fields={title:'공연',song:'테스트',performer:'연주자',date:'2026-12-25'};
+  const job={recordId:'old',stamp:await sourceStamp(rows.old),videoId:'Ab_1234-xyz',privacy:'unlisted',fields,channelId:'a'};
+  let stage='processing',count=0,writeAttempts=0,last;
+  const app={videos:()=>rows,save:async(id,v)=>{if(++writeAttempts===1)throw Error('offline');rows[id]=v;}};
+  const session={channelId:'a',states:async jobs=>new Map(jobs.map(j=>[j.videoId,stage]))};
+  const start=()=>registrations({owner:'one',app,allowed:()=>true,storage,changed:items=>last=items,registered:()=>count++});
+  let q=start();
+  q.connect(session);q.add(job);await q.check();
+  assert.equal(last[0].state,'processing');
+  assert.equal(writeAttempts,0);
+  assert.ok(!JSON.stringify(storage).includes('1drv.ms'));
+  q.close();
+  q=start();q.render();assert.equal(last[0].state,'connect');
+  q.connect(session);
+  stage='visibility';await q.check();assert.equal(writeAttempts,0);
+  stage='ready';await q.check();assert.equal(last[0].state,'retry');
+  await Promise.all([q.check(),q.check()]);
+  assert.equal(count,1);
+  assert.equal(rows.old.oneDriveId,'demo');
+  assert.equal(rows.old.youtubeUrl,'https://www.youtube.com/watch?v='+job.videoId);
+  assert.equal(last.length,0);
+  q.add(job);await q.check();assert.equal(writeAttempts,2);
+  q.close();
+});
+
+test('pending registration cannot restore removed records, overwrite edits or publish after cancellation',async()=>{
+  const rows={old:{url:'https://1drv.ms/v/1'}};
+  const job={recordId:'old',stamp:await sourceStamp(rows.old),videoId:'Ab_1234-xyz',privacy:'unlisted',
+    fields:{title:'공연',song:'곡',performer:'연주자',date:'2026-12-25'},channelId:'a'};
+  let writes=0,last,allowed=true;
+  const q=registrations({owner:'one',app:{videos:()=>rows,save:async()=>writes++},allowed:()=>allowed,
+    changed:items=>last=items,registered:()=>{}});
+  q.connect({channelId:'a',states:async()=>new Map([[job.videoId,'ready']])});
+  assert.throws(()=>q.add({...job,privacy:'private'}));
+  q.add(job);rows.old.song='수정';await q.check();assert.equal(last[0].state,'changed');
+  delete rows.old;await q.check(true);assert.equal(last[0].state,'changed');
+  q.cancel(job);
+  q.add({...job,stamp:''});const checking=q.check();q.cancel(job);await checking;
+  assert.equal(last.length,0);
+  q.add({...job,stamp:''});allowed=false;await q.check();
+  assert.equal(writes,0);
+  q.close();
 });
 
 test('OneDrive imports only a requested clip from a fresh, view-only index',async()=>{
