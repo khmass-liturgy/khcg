@@ -7,7 +7,13 @@ import { playbackLink, videoRecord, linkedOneDriveFile } from './video-folder.js
 import { youtubeMetadata, uploadYouTube, youtubeSession } from './video-youtube.js';
 import { registrations, sourceStamp } from './video-registration.js';
 import { VideoDrive, sendChunks } from './video-drive.js';
-import { videoCategory, compareVideoOrder } from './videos.js';
+import { videoCategory, compareVideoOrder, thumbnailUrl } from './videos.js';
+test('thumbnails follow the selected video without exposing Drive share links to a thumbnail service',()=>{
+  const url='https://1drv.ms/v/1',thumbnail='data:image/webp;base64,UklGRabc';
+  assert.equal(thumbnailUrl({url,thumbnail}),thumbnail);
+  assert.equal(thumbnailUrl({url,thumbnail:'https://invalid.test/pixel'}),'');
+  assert.equal(thumbnailUrl({url,thumbnail,youtubeUrl:'https://youtu.be/Ab_1234-xyz?si=abc'}),'https://i.ytimg.com/vi/Ab_1234-xyz/mqdefault.jpg');
+});
 import { guitarRoom, reverbLevel, clipVolume } from './video-reverb.js';
 
 test('captions last for the first 20 seconds of each clip or the whole clip',()=>{

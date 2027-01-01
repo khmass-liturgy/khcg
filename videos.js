@@ -260,6 +260,36 @@ function item(title,description,...actions){
   return row;
 }
 
+export function thumbnailUrl(v){
+  const ref=playbackLink(v);
+  if(!ref)return '';
+  if(ref.provider==='YouTube')return 'https://i.ytimg.com/vi/'+new URL(ref.url).searchParams.get('v')+'/mqdefault.jpg';
+  return localThumbnail(v);
+}
+function localThumbnail(v){
+  return typeof v.thumbnail==='string'&&v.thumbnail.length<32768&&
+    /^data:image\/webp;base64,UklGR[A-Za-z0-9+/]+=*$/.test(v.thumbnail)?v.thumbnail:'';
+}
+function previewLink(v,ref){
+  const a=link('',ref.url);
+  a.className='v-thumbnail';
+  a.setAttribute('aria-label',v.performer+' · '+v.song+' 영상 재생 (새 탭)');
+  const url=thumbnailUrl(v);
+  if(url){
+    const img=el('img');
+    img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';img.alt='';
+    img.onerror=()=>{
+      const fallback=localThumbnail(v);
+      if(fallback && img.src!==fallback)img.src=fallback;
+      else img.remove();
+    };
+    img.src=url;
+    a.append(img);
+  }
+  a.append(el('span','▶'));
+  return a;
+}
+
 export function mount(root,app){
   root.removeAttribute('aria-live');
   root.innerHTML=markup;
@@ -430,6 +460,7 @@ export function mount(root,app){
       }
       const row=item(v.performer+' · '+v.song,v.date+'  /  '+v.title+'  ·  '+ref.provider+(v.duration?'  ·  '+stamp(v.duration):''),...buttons);
       row.firstChild.prepend(el('span',videoCategory(v),'v-category'));
+      row.prepend(previewLink(v,ref));
       if(isYT)$('ShareInfo').hidden=false;
       list.append(row);
     }
