@@ -6,11 +6,38 @@ export function videoLink(url){
   try { u=new URL(url.trim()); } catch { return null; }
   if(u.protocol!=='https:' || u.username || u.password || u.port || u.href.length>4096) return null;
   const h=u.hostname;
+  let id;
+  if(h==='youtu.be'){
+    id=u.pathname.match(/^\/([\w-]{11})\/?$/)?.[1];
+  }else if(['www.youtube.com','youtube.com','m.youtube.com','music.youtube.com'].includes(h)){
+    id=u.pathname==='/watch' && u.searchParams.getAll('v').length===1
+      ?u.searchParams.get('v'):u.pathname.match(/^\/(?:shorts|live|embed)\/([\w-]{11})\/?$/)?.[1];
+  }else if(h==='studio.youtube.com'){
+    id=u.pathname.match(/^\/video\/([\w-]{11})\/edit\/?$/)?.[1];
+  }
+  if(id && /^[\w-]{11}$/.test(id))
+    return {provider:'YouTube',url:'https://www.youtube.com/watch?v='+id};
   if(h==='drive.google.com' && (u.pathname.startsWith('/file/d/') || u.searchParams.has('id')))
     return {provider:'Google Drive',url:u.href};
   if((h==='1drv.ms'||h==='onedrive.live.com'||h==='onedrive.com'||h.endsWith('.sharepoint.com')) &&
     (u.pathname!=='/'||u.search)) return {provider:'OneDrive',url:u.href};
   return null;
+}
+
+// Keep the original Drive reference for sync and for switching playback back.
+export function playbackLink(video){
+  if(!video?.youtubeUrl)return videoLink(video?.url);
+  const ref=videoLink(video.youtubeUrl);
+  return ref?.provider==='YouTube'?ref:null;
+}
+
+export function videoRecord(prior,fields,ref){
+  const source=videoLink(prior?.url);
+  const keepSource=source && source.provider!=='YouTube' && ref.provider==='YouTube';
+  if(keepSource)return {...prior,...fields,youtubeUrl:ref.url};
+  const record={...(source?.url===ref.url?prior:{}),...fields,url:ref.url};
+  delete record.youtubeUrl;
+  return record;
 }
 
 export const videoFile=name=>/\.(mp4|webm|mov|m4v|mkv|avi|wmv|mts|m2ts)$/i.test(name);

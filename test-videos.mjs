@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { seconds, stamp, safeName, framing, showCaption } from './video-editor.js';
 import { videoLink, readLinks, readLinkFile, matchingPost,clipDetails,eventFolder } from './video-folder.js';
+import { playbackLink, videoRecord } from './video-folder.js';
 import { VideoDrive, sendChunks } from './video-drive.js';
 import { videoCategory, compareVideoOrder } from './videos.js';
 import { guitarRoom, reverbLevel, clipVolume } from './video-reverb.js';
@@ -80,6 +81,38 @@ test('long recordings, fractional times and invalid minute values',()=>{
   assert.equal(seconds('83:02.5'),4982.5);
   for(const t of ['', '-1','1:60','3:67:04','00:05.0019'])assert(Number.isNaN(seconds(t)));
   assert.equal(safeName('가 / 나: 다'),'가 _ 나_ 다');
+});
+
+test('YouTube links use one canonical video, discarding playlists and tracking',()=>{
+  const id='Ab_1234-xyz',url='https://www.youtube.com/watch?v='+id;
+  for(const path of ['youtu.be/'+id+'?si=tracking','m.youtube.com/watch?v='+id+'&list=pl',
+    'youtube.com/shorts/'+id,'www.youtube.com/live/'+id,'youtube.com/embed/'+id,
+    'studio.youtube.com/video/'+id+'/edit','www.youtube.com/watch?v='+id+'#t=3']){
+    assert.deepEqual(videoLink('https://'+path),{provider:'YouTube',url});
+  }
+  for(const u of ['https://www.youtube.com/playlist?list=123','https://youtube.com/@abc',
+    'https://youtube.com.fake.org/watch?v='+id,'https://user@youtu.be/'+id,
+    'https://youtu.be/'+id+'/other','https://youtu.be/abc','http://youtu.be/'+id,
+    url+'&v='+id, url+'x', url.slice(0,-1), 'https://youtube.com/redirect?v='+id]){
+    assert.equal(videoLink(u),null);
+  }
+});
+
+test('switching to YouTube and back keeps original Drive IDs, metadata and URL',()=>{
+  const yt=videoLink('https://youtu.be/Ab_1234-xyz');
+  const fields={title:'공연',song:'테스트'};
+  for(const src of [{url:'https://1drv.ms/v/s!abc',oneDriveId:'abc'},
+    {url:'https://drive.google.com/file/d/abc/view',driveId:'abc'},{url:'https://1drv.ms/v/1'}]){
+    const v={...src,start:123,duration:54,size:200,createdAt:88};
+    const linked=videoRecord(v,fields,yt);
+    assert.deepEqual(linked,{...v,...fields,youtubeUrl:yt.url});
+    assert.deepEqual(playbackLink(linked),yt);
+    assert.equal(playbackLink({...linked,youtubeUrl:'https://evil.test/'}),null);
+    const restored=videoRecord(linked,fields,videoLink(v.url));
+    assert.deepEqual(restored,{...v,...fields});
+    assert.deepEqual(playbackLink(restored),videoLink(v.url));
+  }
+  assert.deepEqual(videoRecord(null,fields,yt),{...fields,url:yt.url});
 });
 
 test('accept only HTTPS links at supported storage hosts',()=>{
