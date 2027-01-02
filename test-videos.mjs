@@ -10,7 +10,41 @@ import { youtubeMetadata, uploadYouTube, youtubeSession } from './video-youtube.
 import { registrations, sourceStamp } from './video-registration.js';
 import { studioKey, studioTargets, studioMatches } from './video-studio.js';
 import { VideoDrive, sendChunks } from './video-drive.js';
-import { videoCategory, compareVideoOrder, thumbnailUrl } from './videos.js';
+import { videoCategory, compareVideoOrder, thumbnailUrl, embeddedVideoUrl } from './videos.js';
+test('member list, thumbnail and viewer only offer inline YouTube playback',()=>{
+  const src=readFileSync('videos.js','utf8');
+  const video={performer:'A',song:'B',title:'연습',date:'2026-10-22',url:'https://youtu.be/Ab_1234-xyz'};
+  function node(tag){
+    return {tag,children:[],dataset:{},value:'',setAttribute(){},scrollIntoView(){},
+      append(...items){this.children.push(...items);},prepend(item){this.children.unshift(item);},
+      replaceChildren(...items){this.children=items;},get firstChild(){return this.children[0];}};
+  }
+  for(const admin of [false,true]){
+    const fields={}, $=id=>fields[id]??=node(id);
+    const ctx={admin,$,URL,navigator:{share(){}},app:{videos:()=>({v:video})},
+      document:{createElement:node},Option:function(){},visibleVideos:20,watching:null,
+      videoCategory,categories:[],compareVideoOrder,playbackLink,thumbnailUrl,embeddedVideoUrl,youtubeNote:''};
+    runInNewContext(src.slice(src.indexOf('function el('),src.indexOf('export function thumbnailUrl'))+
+      src.slice(src.indexOf('function previewLink('),src.indexOf('export function mount('))+
+      src.slice(src.indexOf('  function shareButtons('),src.indexOf('  const resetLibrary=')),ctx);
+    ctx.library();
+    const [thumb,,tools]=$('Library').firstChild.children;
+    const actions=tools.children.map(n=>n.textContent);
+    assert.equal($('ShareInfo').hidden,!admin);
+    if(admin){
+      assert.equal(thumb.tag,'a');
+      assert.ok(actions.includes('수정') && actions.includes('YouTube 링크 복사'));
+    }else{
+      assert.deepEqual(actions,['여기서 보기']);
+      assert.equal(thumb.tag,'button');
+      for(const trigger of [thumb,tools.firstChild]){
+        trigger.onclick();
+        assert.equal($('Watch').children.length,3);
+        assert.equal($('Watch').children[2].src,'https://www.youtube-nocookie.com/embed/Ab_1234-xyz');
+      }
+    }
+  }
+});
 test('thumbnails follow the selected video without exposing Drive share links to a thumbnail service',()=>{
   const url='https://1drv.ms/v/1',thumbnail='data:image/webp;base64,UklGRabc';
   assert.equal(thumbnailUrl({url,thumbnail}),thumbnail);

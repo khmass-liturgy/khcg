@@ -278,10 +278,16 @@ function localThumbnail(v){
   return typeof v.thumbnail==='string'&&v.thumbnail.length<32768&&
     /^data:image\/webp;base64,UklGR[A-Za-z0-9+/]+=*$/.test(v.thumbnail)?v.thumbnail:'';
 }
-function previewLink(v,ref){
-  const a=link('',ref.url);
+export function embeddedVideoUrl(ref){
+  const url=new URL(ref.url);
+  if(ref.provider==='YouTube')return 'https://www.youtube-nocookie.com/embed/'+url.searchParams.get('v');
+  const fileId=ref.provider==='Google Drive' && url.pathname.match(/^\/file\/d\/([\w-]+)/)?.[1];
+  return fileId?'https://drive.google.com/file/d/'+fileId+'/preview':'';
+}
+function previewLink(v,ref,inline){
+  const a=inline?button('',inline):link('',ref.url);
   a.className='v-thumbnail';
-  a.setAttribute('aria-label',v.performer+' · '+v.song+' 영상 재생 (새 탭)');
+  a.setAttribute('aria-label',v.performer+' · '+v.song+(inline?' 여기서 보기':' 영상 재생 (새 탭)'));
   const url=thumbnailUrl(v);
   if(url){
     const img=el('img');
@@ -408,18 +414,22 @@ export function mount(root,app){
       history.replaceState(null,'',location.pathname);
     }));
     box.append(title,el('p',v.date+' · '+v.title,'v-note'));
-    const fileId=ref.provider==='Google Drive' && new URL(ref.url).pathname.match(/^\/file\/d\/([\w-]+)/)?.[1];
+    const embed=embeddedVideoUrl(ref);
     const isYT=ref.provider==='YouTube';
-    if(fileId||isYT){
+    if(embed){
       const frame=el('iframe');
       frame.referrerPolicy='strict-origin-when-cross-origin';
-      frame.src=isYT?'https://www.youtube-nocookie.com/embed/'+new URL(ref.url).searchParams.get('v'):
-        'https://drive.google.com/file/d/'+fileId+'/preview';
+      frame.src=embed;
       frame.allowFullscreen=true;frame.title=v.song;
       box.append(frame);
     }
+    if(!admin && embed){
+      box.scrollIntoView({block:'nearest'});
+      return;
+    }
     const tools=el('div',undefined,'v-line');
-    tools.append(link(ref.provider+'에서 재생 ↗',ref.url),...shareButtons(id,v,isYT));
+    tools.append(link(ref.provider+'에서 재생 ↗',ref.url));
+    if(admin)tools.append(...shareButtons(id,v,isYT));
     box.append(tools,el('p',ref.provider==='YouTube'?youtubeNote:'영상이 열리지 않으면 해당 저장소에서 보기 권한을 받은 계정으로 로그인해 주세요.','v-note'));
     box.scrollIntoView({block:'nearest'});
   }
@@ -452,13 +462,19 @@ export function mount(root,app){
     for(const [id,v] of records.slice(0,visibleVideos)){
       const ref=playbackLink(v);
       const isYT=ref.provider==='YouTube';
-      const play=link(isYT?'▶ YouTube 재생':'▶ 재생',ref.url);
-      play.title=ref.provider+'에서 재생 (새 탭)';
-      play.setAttribute('aria-label',v.performer+' · '+v.song+' 재생 (새 탭)');
-      const buttons=[play];
-      if(isYT)buttons.push(button('여기서 보기',()=>view(id)));
-      buttons.push(...shareButtons(id,v,isYT));
+      const inline=!admin && embeddedVideoUrl(ref) ? ()=>view(id) : null;
+      const buttons=[];
+      if(inline){
+        buttons.push(button('여기서 보기',inline,'btn-secondary'));
+      }else{
+        const play=link(isYT?'▶ YouTube 재생':'▶ 재생',ref.url);
+        play.title=ref.provider+'에서 재생 (새 탭)';
+        play.setAttribute('aria-label',v.performer+' · '+v.song+' 재생 (새 탭)');
+        buttons.push(play);
+      }
       if(admin){
+        if(isYT)buttons.push(button('여기서 보기',()=>view(id)));
+        buttons.push(...shareButtons(id,v,isYT));
         if(!isYT)buttons.push(button(ytQueue.has(id)?'자동 등록 대기 중':'YouTube 업로드',()=>openLink(v,id,null,null,'upload')),
           button('YouTube 연결',()=>openLink(v,id,null,null,'youtube')));
         buttons.push(button('수정',()=>openLink(v,id)),button('목록에서 내리기',async()=>{
@@ -468,8 +484,8 @@ export function mount(root,app){
       }
       const row=item(v.performer+' · '+v.song,v.date+'  /  '+v.title+'  ·  '+ref.provider+(v.duration?'  ·  '+stamp(v.duration):''),...buttons);
       row.firstChild.prepend(el('span',videoCategory(v),'v-category'));
-      row.prepend(previewLink(v,ref));
-      if(isYT)$('ShareInfo').hidden=false;
+      row.prepend(previewLink(v,ref,inline));
+      if(admin && isYT)$('ShareInfo').hidden=false;
       list.append(row);
     }
   }
