@@ -43,7 +43,7 @@ assert.match(html, /remoteMainData = applyWrites\(remoteMainData, writes, DB_PAT
 assert.match(html, /remotePhonesData = applyWrites\(remotePhonesData, writes, PHONES_PATH\)/);
 assert.doesNotMatch(html, /db\.ref\(DB_PATH\)\.set\(/);
 assert.match(html, /if\(!isAdminUser\(\) \|\| !phonesLoaded\)/);
-assert.match(html, /if\(saveDebounceTimer \|\| saveInFlight \|\| Object\.keys\(pendingWrites\)\.length\)/);
+assert.match(html, /if\(audioSaving \|\| saveDebounceTimer \|\| saveInFlight \|\| Object\.keys\(pendingWrites\)\.length\)/);
 
 // 실제 화면 재구성 함수에서 연락처 지연 로딩과 로컬 변경 보존을 확인한다.
 const runtimeStart = html.indexOf('  function mergeMemberPhones(');

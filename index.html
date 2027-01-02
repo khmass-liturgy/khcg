@@ -343,6 +343,14 @@
     padding:18px; box-shadow:var(--shadow); transition:transform .15s ease, box-shadow .15s ease;
     display:flex; flex-direction:column; gap:10px;
   }
+  #practiceAudio{margin:auto;border:0;border-radius:18px;padding:20px;width:min(94vw,500px);max-height:90dvh;background:var(--paper);color:var(--ink)}
+  #practiceAudio::backdrop{background:#24190980}
+  #practiceAudio h3{margin-bottom:14px;overflow-wrap:anywhere}
+  #practiceAudio audio{width:100%;margin:8px 0}
+  .audio-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--paper-line)}
+  .audio-line strong{flex:1;min-width:72px;overflow-wrap:anywhere}
+  .audio-line button{min-height:40px;padding:6px}
+  #audioStatus{font-size:14px;margin-top:12px;overflow-wrap:anywhere}
   .score-card:hover{ transform:translateY(-2px); box-shadow:var(--shadow-lift); }
   .score-card .top-row{ display:flex; justify-content:space-between; gap:10px; align-items:flex-start; }
   .score-card h3{ font-size:17px; line-height:1.35; }
@@ -1055,7 +1063,7 @@
 </div>
 
 <footer class="app-footer">
-  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2027.01.01-2</span>
+  교하성당 클래식기타반 합주 악보 관리 · <span style="color:var(--gold);font-weight:600;">v2027.01.03-1</span>
 </footer>
 
 <!-- ===================== 악보 모달 ===================== -->
@@ -1119,6 +1127,7 @@
           <input type="url" id="scoreLink" placeholder="https://...">
         </div>
         <div class="field" id="partSection">
+          <div class="hint">악보를 저장한 뒤 악보 카드의 ‘연습 MP3’에서 총보와 각 파트에 음원을 올릴 수 있습니다.</div>
           <label>파트별 악보 <span class="hint">파트명과 (선택) 링크를 입력하세요</span></label>
           <div id="partRows" style="display:flex; flex-direction:column; gap:8px;"></div>
           <button type="button" class="btn-text add-part-btn" id="addPartRowBtn">+ 파트 추가</button>
@@ -1138,6 +1147,19 @@
   </div>
 </div>
 
+<dialog id="practiceAudio" aria-labelledby="audioTitle">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <strong>연습 MP3</strong><button type="button" class="btn-text" id="audioClose">닫기 ✕</button>
+  </div>
+  <h3 id="audioTitle"></h3>
+  <div id="audioRows"></div>
+  <input type="file" id="audioPicker" accept=".mp3,audio/mpeg" hidden>
+  <p role="status" id="audioStatus"></p>
+  <div id="audioControls" hidden>
+    <audio controls id="audioPlayer"></audio>
+    <label><input type="checkbox" id="audioRepeat"> 한 곡 반복</label>
+  </div>
+</dialog>
 <!-- ===================== 단원 모달 ===================== -->
 <div class="modal-overlay" id="accessModal">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="accessTitle">
@@ -1990,6 +2012,11 @@
     if(phonesLoaded){
       diffValues(memberPhonesObj(before), memberPhonesObj(state), PHONES_PATH, changes);
     }
+    Object.values(previous.scores).forEach(function(score){
+      removedAudio(score, current.scores[score.id]).forEach(function(key){
+        changes[audioPath(score.id,key)] = null;
+      });
+    });
     if(!options?.silent) addNewsWrites(changes, previous, current);
     Object.keys(changes).forEach(function(path){ queueWrite(path, changes[path]); });
     savedViewState = cloneData(state);
@@ -2001,7 +2028,7 @@
     if(document.hidden && saveDebounceTimer){ flushSaveState(); }
   });
   window.addEventListener("beforeunload", function(e){
-    if(saveDebounceTimer || saveInFlight || Object.keys(pendingWrites).length){
+    if(audioSaving || saveDebounceTimer || saveInFlight || Object.keys(pendingWrites).length){
       flushSaveState();
       e.preventDefault();
       e.returnValue = "";
@@ -2428,6 +2455,156 @@
   function isEnsembleType(type){
     return ["합주", "이중주", "트리오", "4중주"].indexOf(type || "합주") !== -1;
   }
+  function audioPath(id,key){
+    if(!/^[\w-]+$/.test(id) || !/^[\w-]+$/.test(key)) throw Error("잘못된 음원 경로");
+    return "gyoha-guitar-audio/"+id+"/"+key;
+  }
+  function audioSlots(score){
+    if(!score) return [];
+    return [score].concat(score.parts||[]).map(function(item,i){
+      return {label:i ? item.name : (score.type==="독주" ? "독주" : "총보 · 합주"), key:item.audioKey||""};
+    });
+  }
+  function removedAudio(before,after){
+    var kept = new Set(audioSlots(after).map(slot=>slot.key));
+    return audioSlots(before).map(slot=>slot.key).filter(key=>key && !kept.has(key));
+  }
+  function audioButton(score){
+    if(score.type==="공지") return "";
+    var count = audioSlots(score).filter(slot=>slot.key).length;
+    if(!count && !isAdminUser()) return "";
+    return '<button type="button" class="btn-secondary" data-audio-score="'+escapeHtml(score.id)+'">♫ 연습 MP3'+(count ? ' · '+count+'개' : ' 올리기')+'</button>';
+  }
+  var audioDialog = document.getElementById("practiceAudio");
+  var player = document.getElementById("audioPlayer");
+  var picker = document.getElementById("audioPicker");
+  var audioStatus = document.getElementById("audioStatus");
+  var audioScoreId, audioSelection, audioUrl, audioRequest=0, audioSaving=false;
+  function stopPracticeAudio(){
+    audioRequest++;
+    player.pause();
+    player.removeAttribute("src");
+    player.load();
+    if(audioUrl) URL.revokeObjectURL(audioUrl);
+    audioUrl=null;
+    document.getElementById("audioControls").hidden=true;
+  }
+  function currentAudioScore(){
+    return state.scores.find(s=>s.id===audioScoreId);
+  }
+  function drawAudioRows(){
+    var score=currentAudioScore();
+    if(!score){ audioDialog.close(); return; }
+    document.getElementById("audioTitle").textContent=score.title;
+    document.getElementById("audioRows").innerHTML=audioSlots(score).map(function(slot,i){
+      if(!slot.key && !isAdminUser()) return "";
+      return '<div class="audio-line" data-slot="'+i+'"><strong>'+escapeHtml(slot.label)+'</strong>'+
+        (slot.key ? '<button class="btn-secondary" data-do="play">▶ 듣기</button>' : '')+
+        (isAdminUser() ? '<button class="btn-text" data-do="pick">'+(slot.key?'교체':'MP3 올리기')+'</button>'+
+        (slot.key ? '<button class="btn-danger-text" data-do="remove">삭제</button>':'') : '')+'</div>';
+    }).join("");
+  }
+  function openPracticeAudio(id){
+    audioScoreId=id;
+    drawAudioRows();
+    audioStatus.textContent=isAdminUser() ? "파일당 최대 10 MB · 선택한 파트에 바로 저장됩니다." : "연습할 파트를 선택하세요.";
+    audioDialog.showModal();
+  }
+  document.getElementById("audioClose").onclick=()=>audioDialog.close();
+  audioDialog.oncancel=e=>{ if(audioSaving) e.preventDefault(); };
+  audioDialog.onclose=()=>{ stopPracticeAudio(); audioSelection=null; audioScoreId=null; };
+  document.getElementById("audioRepeat").onchange=function(){ player.loop=this.checked; };
+  async function playPracticeAudio(slot){
+    stopPracticeAudio();
+    var request=audioRequest;
+    audioStatus.textContent=slot.label+" 불러오는 중…";
+    try{
+      var encoded=(await db.ref(audioPath(audioScoreId,slot.key)).once("value")).val();
+      if(request!==audioRequest || !audioDialog.open) return;
+      if(!encoded) throw Error();
+      var binary=atob(encoded), bytes=new Uint8Array(binary.length);
+      for(var j=0;j<binary.length;j++) bytes[j]=binary.charCodeAt(j);
+      audioUrl=URL.createObjectURL(new Blob([bytes],{type:"audio/mpeg"}));
+      player.src=audioUrl;
+      document.getElementById("audioControls").hidden=false;
+      audioStatus.textContent=slot.label;
+      await player.play();
+    }catch(err){
+      if(request===audioRequest) audioStatus.textContent=err.name==="NotAllowedError" ? "아래 재생 버튼을 눌러 주세요." : "음원을 재생하지 못했습니다. 다시 열어 주세요.";
+    }
+  }
+  async function readPracticeMp3(file){
+    if(!file.size || file.size>10*1024*1024 || !/\.mp3$/i.test(file.name)) throw Error("10 MB 이하의 MP3 파일을 선택하세요.");
+    var header=new Uint8Array(await file.slice(0,3).arrayBuffer());
+    if(!(header[0]===255 && (header[1]&230)===226) && header.join()!=="73,68,51") throw Error("MP3 형식을 확인해 주세요.");
+    var probe=new Audio(), url=URL.createObjectURL(file);
+    try{
+      await new Promise(function(resolve,reject){
+        probe.onloadedmetadata=()=>probe.duration>0 ? resolve() : reject(Error("재생 시간이 없습니다."));
+        probe.onerror=()=>reject(Error("이 기기에서 재생할 수 없는 파일입니다."));
+        probe.preload="metadata";
+        probe.src=url;
+      });
+    }finally{ URL.revokeObjectURL(url); }
+    return new Promise(function(resolve,reject){
+      var reader=new FileReader();
+      reader.onerror=()=>reject(Error("파일을 읽지 못했습니다."));
+      reader.onload=()=>resolve(reader.result.split(",")[1]);
+      reader.readAsDataURL(file);
+    });
+  }
+  function audioChanges(score,i,encoded){
+    var old=audioSlots(score)[i].key;
+    var key=encoded ? uid() : null;
+    var changes={};
+    if(old) changes[audioPath(score.id,old)]=null;
+    if(key) changes[audioPath(score.id,key)]=encoded;
+    changes[DB_PATH+"/scores/"+score.id+(i?"/parts/"+(i-1):"")+"/audioKey"]=key;
+    if(!score.sample) changes[DB_PATH+"/recentChanges/scores/"+score.id]={at:Date.now(),edited:true};
+    return changes;
+  }
+  async function savePracticeAudio(selection,file){
+    if(!selection || !isAdminUser() || audioSaving || !dataLoaded) return;
+    var {id,i,slot}=selection;
+    if(slot.key && !confirm(slot.label+" MP3를 "+(file?"교체":"삭제")+"할까요?")) return;
+    audioSaving=true;
+    stopPracticeAudio();
+    document.getElementById("audioClose").disabled=true;
+    audioStatus.textContent=file ? "MP3 확인 중…" : "삭제 중…";
+    try{
+      var encoded=file ? await readPracticeMp3(file) : null;
+      var score=currentAudioScore();
+      if(!score || id!==score.id || !isAdminUser() || !dataLoaded) return;
+      if(saveInFlight || Object.keys(pendingWrites).length) throw Error("악보 저장 완료 후 다시 시도해 주세요.");
+      var current=audioSlots(score)[i];
+      if(!current || current.key!==slot.key || current.label!==slot.label) throw Error("파트가 변경되었습니다. 다시 선택하세요.");
+      if(file) audioStatus.textContent="업로드 중… 창을 닫지 마세요.";
+      await db.ref().update(audioChanges(score,i,encoded));
+      audioStatus.textContent=slot.label+(file?" MP3를 저장했습니다.":" MP3를 삭제했습니다.");
+    }catch(err){
+      audioStatus.textContent=/[가-힣]/.test(err.message) ? err.message : "저장하지 못했습니다. 연결과 운영자 권한을 확인해 주세요.";
+    }finally{
+      audioSaving=false;
+      document.getElementById("audioClose").disabled=false;
+      if(audioDialog.open) drawAudioRows();
+    }
+  }
+  document.getElementById("audioRows").onclick=function(e){
+    var btn=e.target.closest("[data-do]");
+    if(!btn || audioSaving) return;
+    var i=Number(btn.closest("[data-slot]").dataset.slot);
+    var slot=audioSlots(currentAudioScore())[i];
+    if(!slot) return;
+    if(btn.dataset.do==="play") return playPracticeAudio(slot);
+    if(!isAdminUser()) return;
+    audioSelection={id:audioScoreId,i,slot};
+    if(btn.dataset.do==="remove") return savePracticeAudio(audioSelection,null);
+    picker.value="";
+    picker.click();
+  };
+  picker.onchange=function(){
+    if(picker.files[0]) savePracticeAudio(audioSelection,picker.files[0]);
+  };
   function scoreCardHtml(s){
     var partsHtml = (!isEnsembleType(s.type) ? [] : (s.parts||[])).map(function(p){
       if(!p.name) return "";
@@ -2472,6 +2649,7 @@
         '</div>'+
       '</div>'+
       '<div class="part-pills">'+partsHtml+'</div>'+
+      audioButton(s)+
       (s.memo ? '<div class="score-memo">'+escapeHtml(s.memo)+'</div>' : '')+
       '<div class="score-foot">'+
         '<select class="status-select" data-id="'+s.id+'">'+
@@ -2517,16 +2695,19 @@
       empty.style.display = "none";
       grid.innerHTML = list.map(scoreCardHtml).join("");
     }
+    if(audioDialog.open && !audioSaving) drawAudioRows();
     refreshPartSuggestions();
   }
 
   document.getElementById("scoreGrid").addEventListener("click", function(e){
+    var audioBtn = e.target.closest("[data-audio-score]");
+    if(audioBtn) return openPracticeAudio(audioBtn.dataset.audioScore);
     var editId = e.target.closest("[data-edit-score]");
     var delId = e.target.closest("[data-del-score]");
     if(editId) openScoreModal(editId.dataset.editScore);
     if(delId){
       var sc = state.scores.find(function(s){ return s.id === delId.dataset.delScore; });
-      askDelete('"'+(sc?sc.title:'이 악보')+'"를 악보함에서 삭제합니다.', function(){
+      askDelete('"'+(sc?sc.title:'이 악보')+'"를 악보함에서 삭제합니다. 등록된 연습 MP3도 함께 삭제됩니다.', function(){
         state.scores = state.scores.filter(function(s){ return s.id !== delId.dataset.delScore; });
         saveState(); renderScores(); renderRehearsals(); renderPartAssign();
       });
@@ -2540,8 +2721,8 @@
   });
 
   /* ---- 악보 모달 ---- */
-  function partRowHtml(name, link){
-    return '<div class="part-row">'+
+  function partRowHtml(name, link, audioKey){
+    return '<div class="part-row" data-audio-key="'+escapeHtml(audioKey||"")+'">'+
       '<input type="text" class="pname" list="partNameList" placeholder="파트명 (예: 1st)" value="'+escapeHtml(name||"")+'">'+
       '<input type="url" class="plink" placeholder="악보 링크 (선택)" value="'+escapeHtml(link||"")+'">'+
       '<button type="button" title="파트 삭제">✕</button>'+
@@ -2615,7 +2796,7 @@
 
     if(isEnsemble){
       var parts = s && s.parts && s.parts.length ? s.parts : [{name:"1st",link:""},{name:"2nd",link:""}];
-      rows.innerHTML = parts.map(function(p){ return partRowHtml(p.name, p.link); }).join("");
+      rows.innerHTML = parts.map(function(p){ return partRowHtml(p.name, p.link, p.audioKey); }).join("");
       partSection.style.display = "";
     } else {
       // 독주/공지 — 파트가 필요 없는 악보이므로 파트 입력칸을 완전히 비우고 숨김
@@ -2656,7 +2837,7 @@
         var prevMatch = (existingScore.parts||[]).find(function(p){ return p.name === name; });
         if(prevMatch) memberIds = (prevMatch.memberIds || []).slice();
       }
-      return { name: name, link: link, memberIds: memberIds };
+      return { name: name, link: link, memberIds: memberIds, ...(row.dataset.audioKey ? {audioKey:row.dataset.audioKey} : {}) };
     }).filter(function(p){ return p.name; });
 
     var scoreTypeValue = document.getElementById("scoreType").value;
@@ -2676,6 +2857,8 @@
     if(!data.title){ return; }
 
     if(existingScore){
+      var removed = removedAudio(existingScore, {...existingScore,...data});
+      if(removed.length && !confirm("파트를 삭제하거나 구분을 변경하면 연결된 MP3 "+removed.length+"개도 삭제됩니다. 저장할까요?")) return;
       Object.assign(existingScore, data);
     } else {
       data.id = uid();
@@ -4380,6 +4563,7 @@
   }
 
   function endSession(){
+    if(audioDialog.open) audioDialog.close();
     // 다른 탭의 로그아웃이나 계정 변경 시에도 이전 계정의 자료와 편집 창을 폐기한다.
     if(videoWorkspace) videoWorkspace.dispose();
     googleUser = null;
@@ -4436,7 +4620,7 @@
            !confirm("저장되지 않은 연습 기록이 있습니다. 저장을 기다리려면 취소하세요. 지금 로그아웃할까요?")) return;
       } catch (_) { /* The course can be unavailable while the homepage still allows logout. */ }
     }
-    if(saveDebounceTimer || saveInFlight || Object.keys(pendingWrites).length){
+    if(audioSaving || saveDebounceTimer || saveInFlight || Object.keys(pendingWrites).length){
       flushSaveState();
       alert("저장이 완료된 뒤 로그아웃해주세요.");
       return;
